@@ -1356,7 +1356,14 @@ pub const LIGNES_MAX: usize = 12;
 /// Niveaux cumules d'un atelier : la raffinerie, ou pour la fabrication le
 /// complexe industriel (plus les anciennes fabriques).
 pub fn niveau_atelier(b: &Bilan, atelier: &str) -> f64 {
-    if atelier == "raffinerie" { b.n("raffinerie") } else { b.n("usine") }
+    if atelier == "raffinerie" {
+        // Sans raffinerie, le complexe industriel raffine aussi, deux fois
+        // moins vite : la raffinerie n'est plus qu'un accelerateur.
+        let r = b.n("raffinerie");
+        if r > 0.0 { r } else { b.n("usine") * 0.5 }
+    } else {
+        b.n("usine")
+    }
 }
 
 /// Credits par point de recherche pour acheter un plan au marche.
@@ -1462,9 +1469,6 @@ fn fabriquer_chaine(m: &mut Monde, pid: u32, b: &Bilan, cmd: &Value) -> Result<S
     if !manque.is_empty() {
         return Err(format!("Pas assez de minerai pour toute la chaîne : il manque {}.", manque.join(", ")));
     }
-    if plan.iter().any(|(a, _, _)| *a == "raffinerie") && niveau_atelier(b, "raffinerie") <= 0.0 {
-        return Err("La chaîne demande de raffiner des éléments : construisez une raffinerie.".into());
-    }
     if niveau_atelier(b, "fabrique") <= 0.0 {
         return Err("Construisez d'abord un complexe industriel.".into());
     }
@@ -1562,7 +1566,7 @@ pub fn duree_lot(unite: f64, qte: u32) -> f64 {
 
 /// Lignes qui tournent en parallele dans un atelier : une par niveau.
 pub fn lignes_atelier(b: &Bilan, atelier: &str) -> usize {
-    (niveau_atelier(b, atelier).floor() as usize).min(LIGNES_MAX)
+    (niveau_atelier(b, atelier).ceil() as usize).min(LIGNES_MAX)
 }
 
 /// Production des ateliers : chaque ligne active avance a la vitesse d'un

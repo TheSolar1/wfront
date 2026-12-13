@@ -1351,10 +1351,17 @@ const NOMS_EFFETS = {
 /** Duree d'un lot (jeu.rs duree_lot) : les grandes series vont plus vite a l'unite. */
 const dureeLot = (unite, q) => unite * Math.pow(Math.max(1, q), 0.75);
 
+/** Niveau d'un atelier (comme jeu.rs) : sans raffinerie, le complexe
+ *  industriel raffine deux fois moins vite. */
+function niveauAtelier(S, atelier) {
+  const n = S.moi.bilan.niv || {};
+  if (atelier === 'raffinerie') return (n.raffinerie || 0) > 0 ? n.raffinerie : (n.usine || 0) * 0.5;
+  return n.usine || 0;
+}
+
 function vitesseAtelier(S, atelier) {
   const m = S.moi;
-  const niv = atelier === 'raffinerie' ? (m.bilan.niv.raffinerie || 0) : (m.bilan.niv.usine || 0) + (m.bilan.niv.fabrique || 0);
-  return niv * m.bilan.elec_ratio * (1 + 0.07 * (m.mods.robotique || 0));
+  return niveauAtelier(S, atelier) * m.bilan.elec_ratio * (1 + 0.07 * (m.mods.robotique || 0));
 }
 
 /** Lignes des deux ateliers : elles tournent en parallele (une par niveau
@@ -1363,8 +1370,7 @@ function fileFabrication(S) {
   const m = S.moi;
   const liste = m.fabrications || [];
   if (!liste.length) return '';
-  const niv = a => a === 'raffinerie' ? (m.bilan.niv.raffinerie || 0) : (m.bilan.niv.usine || 0) + (m.bilan.niv.fabrique || 0);
-  const places = { raffinerie: Math.min(S.defs.lignes_max, Math.floor(niv('raffinerie'))), fabrique: Math.min(S.defs.lignes_max, Math.floor(niv('fabrique'))) };
+  const places = { raffinerie: Math.min(S.defs.lignes_max, Math.ceil(niveauAtelier(S, 'raffinerie'))), fabrique: Math.min(S.defs.lignes_max, Math.ceil(niveauAtelier(S, 'fabrique'))) };
   const occupees = { raffinerie: 0, fabrique: 0 };
   const actives = { raffinerie: 0, fabrique: 0 };
   for (const f of liste) if (f.paye && actives[f.atelier] < places[f.atelier]) actives[f.atelier]++;
@@ -1417,7 +1423,9 @@ function ongletRaffinerie(S) {
   const choisi = S.defs.elements.find(e => e.id === (S.fabElement || 'Fe'));
   let html = `<div class="wf-fab-minerais">${S.defs.minerais.map(mi => `<div class="wf-fab-minerai" style="--c:${mi.couleur}" title="${esc(mi.desc)}">
       ${ico(mi.icone)}<div><b>${fmt(possede(S, mi.id))}</b><small>${esc(mi.nom)}</small></div></div>`).join('')}</div>`;
-  if (!niv) html += `<div class="wf-avert">${ico('triangle-exclamation')} Construisez une <b>raffinerie</b> (Construction › Industrie) pour transformer vos minerais en éléments.</div>`;
+  if (!niv) html += (m.bilan.niv.usine || 0)
+    ? `<div class="wf-info">${ico('circle-info')} Sans raffinerie, votre complexe industriel raffine lui-même, deux fois moins vite. Une <b>raffinerie</b> accélère tout.</div>`
+    : `<div class="wf-avert">${ico('triangle-exclamation')} Construisez un <b>complexe industriel</b> (ou une raffinerie) pour transformer vos minerais en éléments.</div>`;
 
   // Tableau periodique
   html += `<div class="wf-periodique">${S.defs.elements.map(e => {
@@ -1615,12 +1623,71 @@ function ongletProduits(S) {
 function panneauFabrication(S) {
   const m = S.moi;
   if (!m) return vide('Fondez votre nation pour fabriquer.', 'flag');
-  const onglet = S.fabOnglet || 'raffinerie';
-  const onglets = [['raffinerie', 'Raffinerie', 'flask-vial'], ['fabrique', 'Complexe industriel', 'industry'], ['produits', 'Mes produits', 'boxes-stacked']];
+  const onglet = S.fabOnglet || 'commander';
+  const onglets = [['commander', 'Commander', 'cart-flatbed'], ['produits', 'Mes produits', 'boxes-stacked'], ['raffinerie', 'Raffinerie', 'flask-vial'], ['fabrique', 'Recettes', 'industry']];
   const html = `<div class="wf-segment wf-fab-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="fab_onglet" data-onglet="${id}">${ico(ic)}<span>${nom}</span></button>`).join('')}</div>`
     + fileFabrication(S)
-    + (onglet === 'raffinerie' ? ongletRaffinerie(S) : onglet === 'fabrique' ? ongletFabrique(S) : ongletProduits(S));
+    + (onglet === 'commander' ? ongletCommander(S) : onglet === 'raffinerie' ? ongletRaffinerie(S) : onglet === 'fabrique' ? ongletFabrique(S) : ongletProduits(S));
   return html;
+}
+
+/** Minerais necessaires pour n exemplaires (toute la chaine, sans compter
+ *  le stock) : { minerai: quantite }. Memorise par produit. */
+function besoinMinerai(S, id, n = 1) {
+  const memo = S._besoins ??= new Map();
+  const cle = id + '|' + n;
+  if (memo.has(cle)) return memo.get(cle);
+  const acc = {};
+  const parcourir = (x, q, prof) => {
+    if (prof > 30) return;
+    const e = S.defs.elements.find(y => y.id === x);
+    if (e) { if (e.minerai) acc[e.minerai] = (acc[e.minerai] || 0) + Math.ceil(q) * e.qte; return; }
+    const p = S.defs.produits.find(y => y.id === x);
+    if (!p) return;
+    const lots = Math.ceil(q / p.sortie);
+    for (const [i, k] of p.entrees) parcourir(i, k * lots, prof + 1);
+  };
+  parcourir(id, n, 0);
+  memo.set(cle, acc);
+  return acc;
+}
+
+const ARMES_SPECIALES = ['explosifs', 'ogive_nucleaire', 'ogive_h', 'bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero'];
+
+/** Commander : on choisit le produit fini, l'usine prepare toute seule ce
+ *  qu'il faut (raffinage des elements compris). */
+function ongletCommander(S) {
+  const m = S.moi, b = m.bilan;
+  const complexe = b.niv?.usine || 0;
+  const fabMax = b.fab_max || 0;
+  const groupes = new Map();
+  const ajouter = (cle, nom, ic, p) => { if (!groupes.has(cle)) groupes.set(cle, { nom, ic, l: [] }); groupes.get(cle).l.push(p); };
+  for (const p of S.defs.produits) {
+    if (debloque(S, p.id).length) ajouter('debloque', 'Débloquent des bâtiments et du matériel', 'unlock', p);
+    else if (ARMES_SPECIALES.includes(p.id)) ajouter('armes', 'Armes spéciales', 'radiation', p);
+    else if (p.effet) { const [nom, ic] = NOMS_EFFETS[p.effet.type] || [p.effet.type, 'star']; ajouter('e:' + p.effet.type, 'Bonus : ' + nom.toLowerCase(), ic, p); }
+  }
+  const carte = p => {
+    const verrou = p.niveau > fabMax;
+    const besoin = besoinMinerai(S, p.id, p.sortie || 1);
+    const assez = Object.entries(besoin).every(([mi, q]) => possede(S, mi) >= q);
+    const lignes = Object.entries(besoin).map(([mi, q]) => {
+      const d = S.defs.minerais.find(x => x.id === mi);
+      return `<span class="${possede(S, mi) >= q ? '' : 'neg'}">${ico(d?.icone)} ${fmt(q)}</span>`;
+    }).join('');
+    const n = possede(S, p.id);
+    return `<div class="wf-cmd ${verrou ? 'verrou' : ''}" title="${esc(p.desc || '')}">
+      <div class="wf-fab-carte-tete">${blason(p, 40)}<div><b>${esc(p.nom)}</b><small>${n ? `× ${fmt(n, 1)} en stock · ` : ''}complexe niv. ${p.niveau}</small></div></div>
+      ${p.effet ? `<div class="wf-effet">${ico('star')} ${esc(p.effet.texte)}</div>` : ''}
+      ${debloque(S, p.id).length ? `<div class="wf-effet">${ico('unlock')} Débloque : ${esc(debloque(S, p.id).join(', '))}</div>` : ''}
+      <div class="wf-cmd-besoin" title="Minerais pour toute la chaîne (raffinage compris)">${lignes || '<span>—</span>'}</div>
+      <div class="wf-cmd-pied">${verrou ? `<small>${ico('lock')} Complexe industriel niveau ${p.niveau} requis</small>`
+        : [1, 5, 10].map(q => `<button class="wf-btn petit ${q === 1 ? '' : 'secondaire'}" data-act="commander" data-objet="${p.id}" data-q="${q}" ${complexe && (q > 1 || assez) ? '' : 'disabled'}>${q === 1 ? ico('gears') + ' Fabriquer' : '× ' + q}</button>`).join('')}</div>
+    </div>`;
+  };
+  return `${complexe ? '' : `<div class="wf-avert">${ico('triangle-exclamation')} Construisez un <b>complexe industriel</b> (clic gauche sur une de vos cases › Industrie) : il fabrique tout, et raffine lui-même les minerais (une raffinerie l'accélère).</div>`}
+  <p class="wf-aide">Choisissez ce que vous voulez : l'usine prépare toute seule les métaux et éléments nécessaires à partir de vos minerais. Le coût affiché est le total en minerais pour toute la chaîne. La raffinerie et les recettes détaillées restent dans les onglets « Raffinerie » et « Recettes ».</p>
+  ${[...groupes.values()].map(g => `${titre(g.nom, g.ic, `<small>${g.l.length}</small>`)}<div class="wf-cmd-grille">${g.l.sort((a, c) => a.niveau - c.niveau).map(carte).join('')}</div>`).join('')}`;
 }
 
 

@@ -1429,6 +1429,7 @@ const ACTIONS = {
   table_vider: () => { S.table = []; majPanneau(true); },
   cat_construire: d => { S.catConstruire = d.cat; majInspecteur(true); },
   fab_direct: d => { S.qteFab = Math.max(1, Math.min(1000, +val('qte-fab') || 1)); agir('fabriquer', { objet: d.objet, qte: S.qteFab }); },
+  commander: d => agir('fabriquer_chaine', { objet: d.objet, qte: Math.max(1, +d.q || 1) }),
   fab_chaine: d => { S.qteFab = Math.max(1, Math.min(1000, +val('qte-fab') || 1)); agir('fabriquer_chaine', { objet: d.objet, qte: S.qteFab }); },
   acheter_objet: d => { S.marcheQte = Math.max(1, Math.min(1000, +val('marche-qte') || 1)); agir('acheter_objet', { objet: d.objet, qte: S.marcheQte }); },
   vendre_marche: d => {
