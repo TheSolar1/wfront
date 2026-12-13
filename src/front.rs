@@ -216,6 +216,7 @@ pub fn reserves(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
                 true
             }
         });
+        crate::entrainement::recrues(p, p.troupes, prets);
         p.troupes += prets;
         if p.recrut_auto {
             let en_formation: f64 = p.formation.iter().map(|l| l.n).sum();
@@ -314,7 +315,12 @@ fn avancer_une(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
             // La plage a change de main pendant la traversee.
             return m.cases[plage].proprio != Some(a.de) || !prendre_voisines(m, a, dt);
         }
-        if !prendre(m, a, plage) {
+        // Fusiliers marins : le debarquement frappe plus fort.
+        let marines = 1.0 + crate::entrainement::part(m, a.de, "marines");
+        a.troupes *= marines;
+        let pris = prendre(m, a, plage);
+        a.troupes /= marines;
+        if !pris {
             m.evenement(Some(a.de), "alerte", "Débarquement repoussé : pas assez de troupes.".into(), Some(plage));
             tues(m, a.de, a.troupes);
             a.troupes = 0.0;

@@ -2026,6 +2026,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     inventions(m, &bl, dt, &mut rng);
     // ── Troupes et offensives (facon OpenFront) ──
     front::reserves(m, &bl, dt);
+    crate::entrainement::evoluer(m, &bl, dt);
     crate::bataille::repartir(m, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
@@ -2961,6 +2962,17 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         }
         // ── Batailles (bataille.rs) ──
         "front" => crate::bataille::ordre(m, pid, cmd),
+        // ── Entrainement et unites specialisees (entrainement.rs) ──
+        "entrainement" => {
+            let k = u(cmd, "programme").unwrap_or(0).min(crate::entrainement::PROGRAMMES.len() as u64 - 1) as u8;
+            m.pays.get_mut(&pid).unwrap().entrainement = k;
+            Ok(if k == 0 { "Programme d'entraînement arrêté.".into() } else { format!("Programme d'entraînement {} lancé.", crate::entrainement::PROGRAMMES[k as usize].0.to_lowercase()) })
+        }
+        "former_qualif" => crate::entrainement::former(m, pid, s(cmd, "qualif"), cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0)),
+        "parachuter" => {
+            let i = u(cmd, "case").ok_or("Case manquante.")? as usize;
+            crate::entrainement::parachuter(m, pid, i, cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0), maint)
+        }
         "defense_part" => {
             let part = cmd.get("part").and_then(|v| v.as_f64()).filter(|x| x.is_finite()).ok_or("Part invalide.")?;
             let part = (part.clamp(0.0, 1.0) * 100.0).round() / 100.0;
@@ -4036,6 +4048,10 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         greve: false,
         part_defense: 0.5,
         front_prioritaire: None,
+        experience: 0.6,
+        entrainement: 0,
+        qualifs: BTreeMap::new(),
+        qualif_formation: vec![],
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),

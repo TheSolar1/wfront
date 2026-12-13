@@ -43,7 +43,7 @@ pub fn multiplicateur(m: &Monde, pid: u32, soldats: f64, mat: Option<&BTreeMap<S
         force += if attaque { u.att_sol } else { u.defense } * n;
     }
     let equipe = if equipage > 0.0 { (soldats / equipage).min(1.0) } else { 1.0 };
-    1.0 + (force * equipe / soldats.max(100.0)).min(2.0)
+    (1.0 + (force * equipe / soldats.max(100.0)).min(2.0)) * crate::entrainement::force(p)
 }
 
 /// Materiel deja engage par `pid` sur les autres fronts que `sauf`.
@@ -113,8 +113,12 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
     let terrain = (1.0 + t.defense) * fort;
     let stock_a = m.pays.get(&a.de).map(|p| 1.0 / (1.0 - crate::fabrication::effet(&p.stock, "attaque").min(0.9))).unwrap_or(1.0);
     let stock_d = m.pays.get(&d).map(|p| 1.0 + crate::fabrication::effet(&p.stock, "defense")).unwrap_or(1.0);
-    let fa = multiplicateur(m, a.de, a.troupes, a.mat_att.as_ref(), true) * stock_a;
-    let fd = multiplicateur(m, d, a.defense, a.mat_def.as_ref(), false) * stock_d;
+    // Chasseurs alpins : a l'aise en foret, collines et montagnes.
+    let relief = if t.defense >= 0.25 { 0.8 } else { 0.0 };
+    let alpins_a = 1.0 + relief * crate::entrainement::part(m, a.de, "alpins");
+    let alpins_d = 1.0 + relief * crate::entrainement::part(m, d, "alpins");
+    let fa = multiplicateur(m, a.de, a.troupes, a.mat_att.as_ref(), true) * stock_a * alpins_a;
+    let fd = multiplicateur(m, d, a.defense, a.mat_def.as_ref(), false) * stock_d * alpins_d;
     let (sa, sd) = (a.troupes * fa, a.defense * fd);
     // Qui tient ses positions profite du terrain et des forts.
     let (sa_e, sd_e, kp) = match (a.posture_att, a.posture_def) {
@@ -136,6 +140,9 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
         a.defense -= dd;
         a.pertes_att += da;
         a.pertes_def += dd;
+        // Les survivants s'aguerrissent.
+        crate::entrainement::combat(m, a.de, a.troupes, dt);
+        crate::entrainement::combat(m, d, a.defense, dt);
         for (pid, morts) in [(a.de, da), (d, dd)] {
             if let Some(p) = m.pays.get_mut(&pid) {
                 p.pop = (p.pop - morts / 1000.0).max(0.0);

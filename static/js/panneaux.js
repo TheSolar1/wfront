@@ -623,6 +623,46 @@ export function fenetreBataille(S) {
     </div>`;
 }
 
+// Niveau des soldats, entrainement et unites specialisees (entrainement.rs).
+function blocEntrainement(S) {
+  const m = S.moi;
+  const b = m.bilan;
+  const niveaux = S.defs.niveaux || ['Recrue', 'Régulier', 'Vétéran', 'Élite'];
+  const xp = Math.max(0, Math.min(3, m.experience ?? 0.6));
+  const nom = niveaux[Math.min(3, Math.floor(xp + 0.25))];
+  const plafond = Math.min(2.4, 1.5 + 0.1 * ((b.niv || {}).caserne || 0) + (aTech(S, 'mil_ecoles') ? 0.2 : 0));
+  const force = 0.85 + 0.2 * xp;
+  const soldats = b.soldats || m.troupes;
+  const progs = S.defs.programmes || [];
+  const qualifs = S.defs.qualifs || [];
+  const formes = m.qualifs || {};
+  const enCours = m.qualif_formation || [];
+  const libres = Math.max(0, Math.floor(soldats - Object.values(formes).reduce((a, x) => a + x, 0) - enCours.reduce((a, l) => a + l[1], 0)));
+  return `${titre('Entraînement', 'medal', `<small>${esc(nom)} · force × ${force.toFixed(2).replace('.', ',')}</small>`)}
+  <p class="wf-aide">Le niveau moyen de vos soldats (recrue, régulier, vétéran, élite) multiplie leur force. Il monte avec un programme d'entraînement (payé chaque minute) jusqu'au plafond de vos casernes, puis seulement au combat. Les nouvelles recrues le font baisser.</p>
+  <div class="wf-niveaux">${niveaux.map((n, k) => `<span class="${xp + 0.25 >= k ? 'atteint' : ''} ${k <= plafond + 0.25 ? '' : 'combat'}">${esc(n)}</span>`).join('')}</div>
+  ${barre(xp / 3)}
+  <p class="wf-note">Niveau ${xp.toFixed(2).replace('.', ',')} / 3 · plafond par l'entraînement : ${plafond.toFixed(1).replace('.', ',')} (casernes${aTech(S, 'mil_ecoles') ? ', écoles' : ''}) · l'élite se gagne au combat.</p>
+  <div class="wf-onglets petits">${progs.map((p, k) => {
+    const cout = p[1] * soldats / 1000;
+    return `<button class="${(m.entrainement || 0) === k ? 'actif' : ''}" data-act="entrainement" data-n="${k}">${esc(p[0])}${k ? ` <small>${fmt(cout, 1)} ${ico('coins')}/min</small>` : ''}</button>`;
+  }).join('')}</div>
+  ${titre('Unités spécialisées', 'graduation-cap', `<small>${fmt(libres)} soldats non qualifiés</small>`)}
+  <div class="wf-liste">${qualifs.map(q => {
+    const verrou = q.tech && !aTech(S, q.tech);
+    const n = formes[q.id] || 0;
+    const lots = enCours.filter(l => l[0] === q.id);
+    const fin = lots.length ? Math.max(0, Math.min(...lots.map(l => l[2])) - (S.temps || 0)) : 0;
+    return `<div class="wf-ligne ${verrou ? 'verrou' : ''}"><span class="wf-ligne-ic">${ico(verrou ? 'lock' : q.icone)}</span>
+      <div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(q.nom)} <b>× ${fmt(n)}</b>${lots.length ? ` <small>+ ${fmt(lots.reduce((a, l) => a + l[1], 0))} en formation (${duree(fin)})</small>` : ''}</div>
+      <div class="wf-ligne-sous">${esc(q.desc)}</div>
+      ${verrou ? `<div class="wf-raison">Technologie : ${esc(nomTech(S, q.tech))}</div>` : `<div class="wf-unite-pied">${fmt(q.cout)} ${ico('coins')} par soldat · 20 min
+        <span class="wf-espace"></span>
+        <input type="number" min="10" step="10" value="100" id="qual-${q.id}" data-garder class="wf-qte">
+        <button class="wf-btn petit" data-act="former_qualif" data-id="${q.id}">${ico('plus')} Former</button></div>`}</div></div>`;
+  }).join('')}</div>`;
+}
+
 function blocDefense(S) {
   const m = S.moi;
   const part = Math.round((m.part_defense ?? 0.5) * 100);
@@ -728,6 +768,8 @@ function panneauArmee(S) {
   ${titre('Missiles et bombes', 'rocket', `<small>${fmt(missiles.reduce((a, x) => a + x.n, 0))}</small>`)}
   <div class="wf-liste">${missiles.map(ligneMat).join('') || vide('Aucun missile. Produisez-en au silo ou achetez-en au marché.', 'rocket')}</div>
   <p class="wf-note">${ico('circle-info')} Un missile part d'un <b>silo</b> à portée, ou d'un <b>bombardier</b> qui l'emporte depuis une base aérienne (rayon du bombardier + portée du missile). Pour tirer : cliquez sur une case d'un pays en guerre avec vous, puis « Frappes ».</p>
+
+  ${blocEntrainement(S)}
 
   ${blocDefense(S)}
 
@@ -2235,6 +2277,22 @@ export function actionsRadiales(S, i) {
         danger: mode === 'attaque', off: envoi < 10,
       });
     }
+  }
+
+  // Parachutistes : terre neutre ou ennemie a portee d'une base aerienne.
+  const paras = Math.floor(Math.min(m?.qualifs?.paras || 0, m?.troupes || 0));
+  if (vivant && t.terre && pid !== m.id && paras >= 10 && (pid < 0 || rel === 'guerre')) {
+    const portee = S.defs.portee_para || 15;
+    const base = S.carte.proprio.some((o, k) => o === m.id && S.carte.bat[k] === 'aeroport' && S.g.distance(k, i) <= portee);
+    items.push({
+      ico: 'parachute-box', label: 'Parachutage',
+      info: base ? `${fmt(paras)} parachutistes prêts` : `Base aérienne à moins de ${portee} cases requise`,
+      off: !base, danger: pid >= 0,
+      sous: base ? [0.25, 0.5, 1].map(f => {
+        const n = Math.max(10, Math.floor(paras * f));
+        return { ico: 'parachute-box', label: f === 1 ? 'Tous' : `${Math.round(f * 100)} %`, info: `${fmt(n)} soldats`, act: 'parachuter', data: { case: i, n } };
+      }) : undefined,
+    });
   }
 
   // Autre nation : diplomatie et frappes.

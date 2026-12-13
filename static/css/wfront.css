@@ -1130,3 +1130,9 @@ body.wf-panneau-ouvert.wf-panneau-large .wf-bataille { right: 692px; }
 @media (max-width: 760px) {
   .wf-bataille, body.wf-panneau-ouvert .wf-bataille { top: auto; bottom: 150px; right: 12px; max-height: 50vh; }
 }
+
+/* Niveaux des soldats (entrainement) */
+.wf-niveaux { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0 4px; }
+.wf-niveaux span { text-align: center; font-size: 12px; padding: 4px 2px; border-radius: 6px; background: var(--fond-2, rgba(255,255,255,.05)); opacity: .55; }
+.wf-niveaux span.atteint { opacity: 1; font-weight: 600; outline: 1px solid currentColor; }
+.wf-niveaux span.combat { font-style: italic; }

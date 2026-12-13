@@ -16,6 +16,7 @@ mod bataille;
 mod defs;
 mod essais;
 mod demographie;
+mod entrainement;
 mod fabrication;
 mod front;
 mod jeu;

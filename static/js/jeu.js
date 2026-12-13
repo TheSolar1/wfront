@@ -358,7 +358,10 @@ function majPanneau(force) {
     const gardes = {};
     el.querySelectorAll('[data-garder]').forEach(i => { if (i.id) gardes[i.id] = i.value; });
     const scroll = el.scrollTop;
-    el.innerHTML = html;
+    // Mise a jour en direct : diff du DOM pour garder les boutons en place
+    // (un clic pendant le rendu ne se perd plus).
+    if (!force && !p.partiel) morph(el, html);
+    else el.innerHTML = html;
     if (!force) {
       for (const [k, v] of Object.entries(gardes)) { const i = document.getElementById(k); if (i) i.value = v; }
       el.scrollTop = scroll;
@@ -1409,6 +1412,9 @@ const ACTIONS = {
     const r = await agir('front', { id: +d.id, op: 'materiel', materiel });
     if (r.ok) { S.bataillesMat[d.id] = false; majBataille(true); }
   },
+  entrainement: d => agir('entrainement', { programme: +d.n }),
+  former_qualif: d => agir('former_qualif', { qualif: d.id, n: +($('#qual-' + d.id)?.value || 0) }),
+  parachuter: d => agir('parachuter', { case: +d.case, n: +d.n }),
   defense_part: () => agir('defense_part', { part: +($('#def-part')?.value ?? 50) / 100 }),
   revolte_auto: d => agir('ordre_revolte', { revolte: +d.id, op: 'auto' }),
   revolte_retrait: d => agir('ordre_revolte', { revolte: +d.id, op: 'retrait', n: +($('#rev-' + d.id)?.value || 0) }),
