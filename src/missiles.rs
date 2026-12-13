@@ -159,7 +159,8 @@ pub fn depart(m: &Monde, pid: u32, id: &str, cible: usize) -> Result<(usize, f64
             }
             "avion" | "bombardier" => {
                 let types: &[&str] = if l == "avion" { &AVIONS_PORTEURS } else { &["bombardier"] };
-                let rayon = types.iter().filter(|t| p.materiel.get(**t).copied().unwrap_or(0) > 0).filter_map(|t| unite(t)).map(|u| u.portee).fold(0.0, f64::max) * e;
+                // Avions libres seulement (pas ceux engages sur un front).
+                let rayon = types.iter().filter(|t| crate::armee::libre(m, pid, t, None) > 0).filter_map(|t| unite(t)).map(|u| u.portee).fold(0.0, f64::max) * e;
                 if rayon > 0.0 {
                     if let Some((c, d)) = crate::armee::base_proche(m, pid, "aeroport", cible) {
                         garder(c, (d as f64 - rayon).max(1.0), l, portee, &mut best);

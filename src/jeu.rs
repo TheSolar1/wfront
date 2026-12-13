@@ -2029,7 +2029,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     crate::entrainement::evoluer(m, &bl, dt);
     crate::missiles::evoluer(m);
     crate::bataille::repartir(m, dt);
+    crate::armee::poser(m);
     front::avancer(m, dt);
+    crate::armee::poser(m);
     demo::evoluer(m, &bl, dt);
     crate::opinion::evoluer(m, &bl, dt);
     demo::religions(m, dt, &mut rng);
@@ -3438,10 +3440,11 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
             let (base, d) = crate::armee::base_proche(m, pid, "aeroport", cible).ok_or("Il faut une base aérienne.")?;
-            let p = &m.pays[&pid];
+            // Seuls les avions encore possedes et pas deja engages sur un front.
+            let libres = crate::armee::materiel_libre(m, pid);
             let mut lot: BTreeMap<String, u32> = BTreeMap::new();
             let demande = cmd.get("unites").and_then(|x| x.as_object());
-            for (t, &n) in &p.materiel {
+            for (t, &n) in &libres {
                 let Some(ud) = unite(t) else { continue };
                 if ud.domaine != DOM_AIR || m.portee(ud.portee) < d {
                     continue;
@@ -3456,7 +3459,13 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 }
             }
             if lot.is_empty() {
-                return Err(format!("Aucun avion capable d'atteindre la cible ({} cases de votre base aérienne la plus proche).", d));
+                return Err(format!("Aucun avion libre capable d'atteindre la cible ({} cases de votre base aérienne la plus proche ; les avions engagés sur un front ne décollent pas).", d));
+            }
+            // Equipage : il faut des pilotes dans la reserve pour les porter.
+            let p = &m.pays[&pid];
+            let pilotes: f64 = lot.iter().map(|(t, &n)| crate::armee::equipage_pays(p, t, n)).sum();
+            if pilotes > p.troupes.floor() {
+                return Err(format!("Il faut {} soldats dans la réserve pour piloter ces avions (vous en avez {}).", pilotes.ceil(), p.troupes.floor()));
             }
             let vitesse = lot.keys().filter_map(|t| unite(t)).map(|u| u.vitesse).fold(f64::MAX, f64::min) * m.echelle();
             let duree = ((d as f64).max(1.0) / vitesse * 60.0).max(4.0);
@@ -3480,8 +3489,8 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if md.classe == "intercepteur" {
                 return Err(format!("{} est un intercepteur : il part tout seul quand un missile ennemi vise une zone qu'il couvre.", ud.nom));
             }
-            if m.pays[&pid].materiel.get(&genre).copied().unwrap_or(0) == 0 {
-                return Err(format!("Aucun {} en stock : produisez-en ou achetez-en au marché.", ud.nom));
+            if crate::armee::libre(m, pid, &genre, None) == 0 {
+                return Err(format!("Aucun {} en stock (déjà tiré ou jamais acquis) : produisez-en ou achetez-en au marché.", ud.nom));
             }
             let ok = m.cases[cible].proprio.map(|o| hostile(m, pid, o)).unwrap_or(false);
             if !ok {
@@ -3550,6 +3559,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             } else {
                 (0.0, 0.0, String::new())
             };
+            // Verifie plus haut (libre > 0) : le missile part et n'est plus possede.
             crate::armee::retirer(m.pays.get_mut(&pid).unwrap(), &genre, 1);
             m.pays.get_mut(&pid).unwrap().res[CR] -= supplement;
             let duree = (d.max(1.0) / (ud.vitesse * e) * 60.0).max(5.0);
@@ -3873,13 +3883,14 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let voulu = reste;
             let prix_u = (prix_unite_marche(&m.pays[&pid], ud, &m.prix) / if ud.tech.is_empty() || m.pays[&pid].a(ud.tech) { 1.5 } else { 2.5 } * 0.6).floor();
             // Materiel national (une seule armee, armee.rs).
-            let dispo = m.pays[&pid].materiel.get(ud.id).copied().unwrap_or(0);
+            // Seul le materiel libre se vend (pas celui engage sur un front).
+            let dispo = crate::armee::libre(m, pid, ud.id, None);
             let pris = dispo.min(reste);
             crate::armee::retirer(m.pays.get_mut(&pid).unwrap(), ud.id, pris);
             reste -= pris;
             let vendues = voulu - reste;
             if vendues == 0 {
-                return Err(format!("Aucun(e) {} dans votre matériel.", ud.nom.to_lowercase()));
+                return Err(format!("Aucun(e) {} libre dans votre matériel (vérifiez ceux engagés sur un front).", ud.nom.to_lowercase()));
             }
             let total = prix_u * vendues as f64;
             m.pays.get_mut(&pid).unwrap().res[CR] += total;

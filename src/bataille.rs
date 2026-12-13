@@ -48,14 +48,7 @@ pub fn multiplicateur(m: &Monde, pid: u32, soldats: f64, mat: Option<&BTreeMap<S
 
 /// Materiel deja engage par `pid` sur les autres fronts que `sauf`.
 fn engage_ailleurs(m: &Monde, pid: u32, sauf: u32) -> BTreeMap<String, u32> {
-    let mut t: BTreeMap<String, u32> = BTreeMap::new();
-    for a in m.attaques.values().filter(|a| a.id != sauf) {
-        let mat = if a.de == pid { a.mat_att.as_ref() } else if a.cible == Some(pid) { a.mat_def.as_ref() } else { None };
-        for (k, n) in mat.into_iter().flatten() {
-            *t.entry(k.clone()).or_insert(0) += n;
-        }
-    }
-    t
+    armee::engage(m, pid, Some(sauf))
 }
 
 /// Defense automatique : envoie (ou rappelle) les soldats de la reserve sur
@@ -356,6 +349,9 @@ pub fn ordre(m: &mut Monde, pid: u32, cmd: &Value) -> Result<String, String> {
             let obj = voulu.as_object().ok_or("Matériel invalide.")?;
             let ailleurs = engage_ailleurs(m, pid, id);
             let p = m.pays.get(&pid).ok_or("Pays introuvable.")?;
+            let a = &m.attaques[&id];
+            let soldats = if attaquant { a.troupes } else { a.defense };
+            let mut porte = 0.0;
             let mut mat = BTreeMap::new();
             for (t, v) in obj {
                 let n = v.as_u64().unwrap_or(0) as u32;
@@ -370,7 +366,12 @@ pub fn ordre(m: &mut Monde, pid: u32, cmd: &Value) -> Result<String, String> {
                 if n > libre {
                     return Err(format!("{} : {} disponible(s) seulement (le reste est sur d'autres fronts).", u.nom, libre));
                 }
+                porte += armee::equipage_pays(p, t, n);
                 mat.insert(t.clone(), n);
+            }
+            // Les soldats du front doivent pouvoir porter (servir) ce materiel.
+            if porte > soldats.floor() {
+                return Err(format!("Il faut {} soldats sur ce front pour servir ce matériel (vous en avez {}).", porte.ceil(), soldats.floor()));
             }
             let total: u32 = mat.values().sum();
             let a = m.attaques.get_mut(&id).unwrap();
@@ -459,5 +460,43 @@ mod tests {
         // L'attaquant ne peut pas donner d'ordres au defenseur.
         let ja = Joueur { user_id: 1, nom: "A", admin: false, triche: false };
         assert!(jeu::commande(&mut m, &ja, &json!({"action": "front", "id": id, "op": "auto"}), &regles).is_err());
+    }
+
+    #[test]
+    fn chaque_engin_ne_sert_qu_une_fois() {
+        let (mut m, a, b, regles) = deux_pays_en_guerre();
+        let i = frontiere(&mut m, a, b);
+        m.pays.get_mut(&a).unwrap().troupes = 2000.0;
+        m.pays.get_mut(&b).unwrap().troupes = 1000.0;
+        crate::front::etendre(&mut m, a, i, 0.5, i64::MAX).unwrap();
+        let id = *m.attaques.keys().next().unwrap();
+        let jb = Joueur { user_id: 2, nom: "B", admin: false, triche: false };
+        jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "renfort", "n": 100}), &regles).unwrap();
+        m.pays.get_mut(&b).unwrap().materiel.insert("char".into(), 10);
+        // 100 soldats portent 25 chars au plus (4 par char) : 10 passent.
+        jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "materiel", "materiel": {"char": 10}}), &regles).unwrap();
+        assert_eq!(crate::armee::libre(&m, b, "char", None), 0);
+        // Deja engages : ni vendus, ni comptes dans la force nationale.
+        assert!(jeu::commande(&mut m, &jb, &json!({"action": "marche", "genre": "vendre_unite", "unite": "char", "qte": 1}), &regles).is_err());
+        // Trop lourd a porter pour les soldats du front : refuse.
+        m.pays.get_mut(&b).unwrap().materiel.insert("artillerie".into(), 50);
+        assert!(jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "materiel", "materiel": {"char": 10, "artillerie": 50}}), &regles).is_err());
+        // Les soldats rentrent au repos : ils posent leur equipement.
+        jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "retrait", "n": 60}), &regles).unwrap();
+        crate::armee::poser(&mut m);
+        let reste = m.attaques[&id].mat_def.as_ref().unwrap().get("char").copied().unwrap_or(0);
+        assert_eq!(reste, 10, "40 soldats portent encore 10 chars");
+        jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "retrait", "n": 20}), &regles).unwrap();
+        crate::armee::poser(&mut m);
+        assert_eq!(m.attaques[&id].mat_def.as_ref().unwrap().get("char").copied().unwrap_or(0), 5);
+        assert_eq!(crate::armee::libre(&m, b, "char", None), 5);
+        // Les engins poses peuvent de nouveau servir (ici, etre vendus).
+        jeu::commande(&mut m, &jb, &json!({"action": "marche", "genre": "vendre_unite", "unite": "char", "qte": 5}), &regles).unwrap();
+        assert_eq!(m.pays[&b].materiel.get("char").copied(), Some(5));
+        // Plus personne sur le front : tout est pose.
+        jeu::commande(&mut m, &jb, &json!({"action": "front", "id": id, "op": "retrait", "n": 20}), &regles).unwrap();
+        crate::armee::poser(&mut m);
+        assert!(m.attaques[&id].mat_def.as_ref().unwrap().is_empty());
+        assert_eq!(crate::armee::libre(&m, b, "char", None), 5);
     }
 }
