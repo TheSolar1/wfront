@@ -67,8 +67,10 @@ pub fn forces(m: &Monde, pid: u32) -> Forces {
     }
     f.equipe = if f.equipage > 0.0 { (soldats / f.equipage).min(1.0) } else { 1.0 };
     let base = soldats.max(100.0);
-    f.attaque = 1.0 + (att * f.equipe / base).min(2.0);
-    f.defense = 1.0 + (def * f.equipe / base).min(2.0);
+    // Le niveau des soldats (recrue a elite) multiplie le tout.
+    let niveau = crate::entrainement::force(p);
+    f.attaque = (1.0 + (att * f.equipe / base).min(2.0)) * niveau;
+    f.defense = (1.0 + (def * f.equipe / base).min(2.0)) * niveau;
     f
 }
 

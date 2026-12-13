@@ -237,6 +237,23 @@ pub struct Pays {
     /// Front (offensive ennemie) qui recoit les renforts en priorite.
     #[serde(default)]
     pub front_prioritaire: Option<u32>,
+    // ── Entrainement (entrainement.rs) ──
+    /// Niveau moyen des soldats : 0 recrue, 1 regulier, 2 veteran, 3 elite.
+    #[serde(default = "experience_defaut")]
+    pub experience: f64,
+    /// Programme d'entrainement en cours (entrainement::PROGRAMMES).
+    #[serde(default)]
+    pub entrainement: u8,
+    /// Soldats qualifies (parachutistes, fusiliers marins, chasseurs alpins).
+    #[serde(default)]
+    pub qualifs: BTreeMap<String, f64>,
+    /// Formations en cours : (qualification, soldats, fin en temps de jeu).
+    #[serde(default)]
+    pub qualif_formation: Vec<(String, f64, f64)>,
+}
+
+fn experience_defaut() -> f64 {
+    0.6
 }
 
 fn part_defense_defaut() -> f64 {
