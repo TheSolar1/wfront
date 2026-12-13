@@ -1966,6 +1966,28 @@ function panneauPopulation(S) {
   ${revoltes || `<p class="wf-aide">${ico('circle-check')} Le calme règne. En cas de révolte, vous aurez 3 jours pour envoyer des troupes rétablir l'ordre ; sinon la région devient neutre et annexable par tous.</p>`}`;
 }
 
+// ══════════════════════════════════════════════════════════════════
+// Parametres du jeu (gardes dans ce navigateur)
+// ══════════════════════════════════════════════════════════════════
+function panneauParametres(S) {
+  const dispo = typeof Notification !== 'undefined';
+  const perm = dispo ? Notification.permission : 'denied';
+  const actif = !!S.params.notifAttaque && perm === 'granted';
+  const etat = !dispo ? `<p class="wf-avert">${ico('triangle-exclamation')} Ce navigateur ne gère pas les notifications.</p>`
+    : perm === 'denied' ? `<p class="wf-avert">${ico('bell-slash')} Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (icône à gauche de l'adresse), puis revenez ici.</p>`
+    : '';
+  return `
+  ${titre('Alertes', 'bell')}
+  <label class="wf-case-a-cocher"><input type="checkbox" data-act="notif_attaque" ${actif ? 'checked' : ''} ${dispo && perm !== 'denied' ? '' : 'disabled'}>
+    Notification du navigateur quand on m'attaque</label>
+  <p class="wf-aide">Offensive sur votre territoire, déclaration de guerre, raid aérien, missile entrant ou impact. La notification n'apparaît que si l'onglet du jeu n'est pas affiché (sinon, le message s'affiche dans le jeu). Cliquez dessus pour revenir sur la zone attaquée.</p>
+  ${etat}
+  ${actif ? `<button class="wf-btn secondaire" data-act="notif_essai">${ico('bell')} Tester la notification</button>` : ''}
+  <div class="wf-lien-vex">${titre('Compte', 'user')}
+  <p class="wf-aide">Le compte (pseudo, mot de passe) se gère sur VEX.</p>
+  <a class="wf-btn secondaire" href="${esc((typeof document !== 'undefined' && document.querySelector('.wf-lien-vex[href]')?.getAttribute('href')) || '#')}">${ico('user-circle')} Mon compte VEX</a></div>`;
+}
+
 export const PANNEAUX = {
   pays: { titre: 'Mon pays', icone: 'flag', rendre: panneauPays },
   population: { titre: 'Population', icone: 'people-group', rendre: panneauPopulation },
@@ -1980,6 +2002,7 @@ export const PANNEAUX = {
   journal: { titre: 'Journal', icone: 'newspaper', rendre: panneauJournal },
   chat: { titre: 'Messagerie', icone: 'comments', rendre: panneauChat, partiel: true },
   aide: { titre: 'Guide du dirigeant', icone: 'circle-question', rendre: panneauAide, statique: true },
+  parametres: { titre: 'Paramètres', icone: 'gear', rendre: panneauParametres },
   admin: { titre: 'Administration', icone: 'shield-halved', rendre: panneauAdmin },
 };
 

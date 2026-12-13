@@ -332,6 +332,9 @@ pub struct Evenement {
     pub genre: String,
     pub texte: String,
     pub case: Option<usize>,
+    /// On attaque ce pays (notification du navigateur si le joueur l'a demande).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attaque: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -592,9 +595,18 @@ impl Monde {
             genre: genre.to_string(),
             texte,
             case,
+            attaque: false,
         });
         while self.evenements.len() > 600 {
             self.evenements.pop_front();
+        }
+    }
+
+    /// Alerte « on vous attaque » pour la nation `pays`.
+    pub fn attaque(&mut self, pays: u32, texte: String, case: Option<usize>) {
+        self.evenement(Some(pays), "alerte", texte, case);
+        if let Some(e) = self.evenements.back_mut() {
+            e.attaque = true;
         }
     }
 

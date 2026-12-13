@@ -168,6 +168,7 @@ function recevoirEtat(e) {
         const [ic] = ICONES_EVT[ev.genre] || ['circle-info'];
         toast(ev.texte, ev.genre === 'alerte' || ev.genre === 'nucleaire' || ev.genre === 'guerre' ? 'alerte' : ev.genre === 'victoire' ? 'ok' : 'info', ic, ev.case);
       }
+      if (ev.attaque) notifierAttaque(ev);
     }
   }
   if (S.evenements.length > 400) S.evenements.splice(0, S.evenements.length - 400);
@@ -291,6 +292,7 @@ const MENU = [
   ['carte', 'Carte du monde', 'earth-europe'], ['pays', 'Mon pays', 'landmark-flag'], ['population', 'Population', 'people-group'], ['recherche', 'Recherche', 'flask'], ['fabrication', 'Usines', 'industry'],
   ['armee', 'Armée', 'person-military-rifle'], ['blocs', 'Alliances', 'handshake'], ['marche', 'Marché', 'store'],
   ['classement', 'Classement', 'trophy'], ['chat', 'Messages', 'comments'], ['aide', 'Guide', 'book-open'],
+  ['parametres', 'Paramètres', 'gear'],
 ];
 
 function construireMenu() {
@@ -949,6 +951,23 @@ async function executerOrdre(i) {
 // ══════════════════════════════════════════════════════════════════
 // Notifications et fenetres
 // ══════════════════════════════════════════════════════════════════
+// ── Parametres (gardes dans ce navigateur) ──
+S.params = (() => { try { return JSON.parse(localStorage.getItem('wf-params') || '{}') || {}; } catch (x) { return {}; } })();
+function sauverParams() { try { localStorage.setItem('wf-params', JSON.stringify(S.params)); } catch (x) {} }
+
+/** Notification du navigateur « on vous attaque » (onglet cache seulement,
+ *  une toutes les 15 s au plus). */
+let derniereNotif = 0;
+function notifierAttaque(ev, essai = false) {
+  if (!S.params.notifAttaque || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (!essai && (!document.hidden || Date.now() - derniereNotif < 15000)) return;
+  derniereNotif = Date.now();
+  try {
+    const n = new Notification(`WFront${S.moi ? ' · ' + S.moi.nom : ''} : on vous attaque !`, { body: ev.texte, icon: 'static/img/wfront.svg', tag: 'wf-attaque', renotify: true });
+    n.onclick = () => { window.focus(); if (ev.case != null) S.carte.centrerSur(ev.case, 30); n.close(); };
+  } catch (x) {}
+}
+
 // ── Mise a jour depuis GitHub (panneau d'administration) ──
 async function majVerifier() {
   if (!S.maj) S.maj = { chargement: true };
@@ -1338,6 +1357,17 @@ const ACTIONS = {
   recruter: () => agir('recruter', { n: Math.floor(+val('pop-recruter') || 0) }),
   demobiliser: () => agir('demobiliser', { n: Math.floor(+val('pop-demob') || 0) }),
   recrut_auto: (d, el) => agir('recrutement_auto', { actif: el.checked }),
+  notif_attaque: async (d, el) => {
+    const voulu = el.checked;
+    if (voulu && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (x) {}
+    }
+    S.params.notifAttaque = voulu && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    sauverParams();
+    if (voulu && !S.params.notifAttaque) toast('Notifications refusées par le navigateur.', 'alerte', 'bell-slash');
+    majPanneau(true);
+  },
+  notif_essai: () => notifierAttaque({ texte: 'Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.', case: S.moi ? S.moi.capitale : null }, true),
   natalite: () => agir('natalite', { prime: +val('pop-prime') || 0 }),
   tva: () => agir('tva', { taux: (+val('tva-taux') || 0) / 100 }),
   pop_qte: d => { const i = document.getElementById(d.champ); if (i) i.value = d.v; },

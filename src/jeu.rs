@@ -2401,7 +2401,7 @@ fn missions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
         );
         if let Some(o) = proprio_cible {
             if o != pid {
-                m.evenement(Some(o), "alerte", format!("Raid aérien de {} ! {} appareils abattus.", nom_att, perdus), Some(cible));
+                m.attaque(o, format!("Raid aérien de {} ! {} appareils abattus.", nom_att, perdus), Some(cible));
             }
         }
         if unites.is_empty() {
@@ -2565,7 +2565,7 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
             m.evenement(Some(pid), "militaire", format!("{} : impact confirmé.", nom_u), Some(cible));
             if let Some(d) = defenseur {
                 if d != pid {
-                    m.evenement(Some(d), "alerte", format!("{} de {} a frappé votre territoire !", nom_u, nom_att), Some(cible));
+                    m.attaque(d, format!("{} de {} a frappé votre territoire !", nom_u, nom_att), Some(cible));
                 }
             }
         }
@@ -3415,7 +3415,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : lancement nucléaire détecté depuis {} !", nom), Some(cible));
             }
             if let Some(o) = m.cases[cible].proprio {
-                m.evenement(Some(o), "alerte", format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
+                m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
             }
             Ok(format!("{} lancé, impact dans {} s.", ud.nom, (duree / regles.vitesse).round()))
         }
@@ -4016,6 +4016,7 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
     }
     let (na, nc) = (m.nom_pays(pid), m.nom_pays(cible));
     m.evenement(None, "guerre", format!("{} déclare la guerre à {} !", na, nc), Some(m.pays[&cible].capitale));
+    m.attaque(cible, format!("{} vous déclare la guerre !", na), Some(m.pays[&cible].capitale));
     if adversaires.len() > 1 {
         let bn = m.pays[&cible].bloc.and_then(|b| m.blocs.get(&b)).map(|b| b.nom.clone()).unwrap_or_default();
         m.evenement(None, "guerre", format!("Défense collective : tout le bloc {} entre en guerre contre {}.", bn, na), None);

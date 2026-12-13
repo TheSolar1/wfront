@@ -174,7 +174,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
     };
     if let Some(d) = cible {
         let nom = m.nom_pays(pid);
-        m.evenement(Some(d), "alerte", format!("{} lance une offensive sur votre territoire !", nom), Some(i));
+        m.attaque(d, format!("{} lance une offensive sur votre territoire !", nom), Some(i));
     }
     Ok(quoi)
 }
@@ -485,6 +485,9 @@ mod tests {
         assert!(etendre(&mut m, a, voisine_b, 0.5, 0).is_err(), "pas de guerre : refusé");
         let ja = Joueur { user_id: 1, nom: "A", admin: false, triche: false };
         jeu::commande(&mut m, &ja, &json!({"action": "guerre", "pays": b}), &regles).unwrap();
+        let alerte = m.evenements.iter().find(|e| e.attaque).expect("alerte d'attaque");
+        assert_eq!(alerte.pays, Some(b));
+        assert!(serde_json::to_string(alerte).unwrap().contains("\"attaque\":true"));
         m.pays.get_mut(&a).unwrap().troupes = 5000.0;
         m.pays.get_mut(&b).unwrap().troupes = 50.0;
         etendre(&mut m, a, voisine_b, 1.0, chrono::Utc::now().timestamp()).unwrap();
