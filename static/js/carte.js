@@ -104,7 +104,6 @@ export class Carte {
     this.spritesBat = new Map();
     this.spritesDepot = new Map();
     this.spritesArmees = new Map();
-    this.spritesMissions = new Map();
     this.spritesMissiles = new Map();
     this.labels = new Map();
     this.effets = [];
@@ -1246,20 +1245,8 @@ if (vHaut > -0.05) {
   }
 
   majAir() {
-    const vus = new Set();
-    for (const m of this.missions) {
-      vus.add('m' + m.id);
-      let s = this.spritesMissions.get(m.id);
-      if (!s) {
-        const p = this.pays.get(m.proprio);
-        s = this.sprite(this.texture(`air|${p?.couleur}`, 96, 96, (ctx, w) => this.dessinerBadge(ctx, w / 2, w / 2, 36, p ? p.couleur : '#607d8b', 'jet-fighter')), 0.95);
-        s.renderOrder = 6;
-        this.groupes.air.add(s);
-        this.spritesMissions.set(m.id, s);
-      }
-      s.userData = { m, t0: performance.now() };
-    }
-    for (const [id, s] of this.spritesMissions) if (!vus.has('m' + id)) { this.groupes.air.remove(s); this.spritesMissions.delete(id); }
+    // Les avions en mission ne sont plus dessines sur la carte (seul
+    // l'impact des bombes reste visible).
 
     const vusM = new Set();
     for (const m of this.missiles) {
@@ -1842,13 +1829,6 @@ if (vHaut > -0.05) {
       const decal = n > 1 ? (a._rang - (n - 1) / 2) * 0.62 : 0;
       const aBat = this.bat[a.case] ? 0.62 : 0;
       s.position.set(x + decal + aBat, y + 1.25, z - aBat * 0.35 + (n > 1 ? 0.1 * a._rang : 0));
-    }
-    for (const s of this.spritesMissions.values()) {
-      const { m, t0 } = s.userData;
-      const p = Math.min(1, m.progres + (performance.now() - t0) / 1000 / Math.max(1, m.duree));
-      const [a, b] = m.retour ? [m.cible, m.base] : [m.base, m.cible];
-      const [x1, z1] = this.pos(a), [x2, z2] = this.pos(b);
-      s.position.set(x1 + (x2 - x1) * p, 3 + Math.sin(Math.PI * p) * 2.5, z1 + (z2 - z1) * p);
     }
     for (const o of this.spritesMissiles.values()) {
       const p = Math.min(1, o.m.progres + (performance.now() - o.t0) / 1000 / Math.max(1, o.m.duree));

@@ -207,14 +207,6 @@ function char(x, z, ry = 0, coul = C.vertMil) {
     cyl(0.014, 0.017, 0.012, coul, -0.004, 0.028, 0, 8), piece(new THREE.CylinderGeometry(0.0035, 0.0035, 0.05, 6), C.sombre, 0.03, 0.035, 0, 0, 0, Math.PI / 2),
   ], x, z, ry);
 }
-/** Petit avion de ligne / chasseur. */
-function avion(x, z, ry = 0, coul = C.blanc) {
-  return placer([
-    piece(new THREE.CylinderGeometry(0.009, 0.007, 0.12, 8), coul, 0, 0.02, 0, 0, 0, Math.PI / 2),
-    piece(new THREE.ConeGeometry(0.009, 0.02, 8), coul, 0.07, 0.02, 0, 0, 0, -Math.PI / 2),
-    boite(0.03, 0.003, 0.11, coul, -0.005, 0.017, 0), boite(0.018, 0.003, 0.04, coul, -0.05, 0.021, 0), boite(0.018, 0.025, 0.003, PAYS, -0.052, 0.022, 0),
-  ], x, z, ry);
-}
 /** Grue à tour. */
 function grue(x, z, h = 0.3, ry = 0) {
   const out = [boite(0.012, h, 0.012, C.jaune, 0, 0, 0)];
@@ -470,7 +462,7 @@ const MODELES = {
     p.push(...char(-0.14, 0.12, 0), ...char(0.0, 0.14, 0.2), ...char(0.14, 0.12, -0.3), ...cheminee(0.018, 0.28, 0.25, -0.2), ...camion(0.22, 0.04, Math.PI / 2, C.vertMil));
     return p;
   },
-  // Base aérienne : piste balisée, tour de contrôle, hangar, avions.
+  // Base aérienne : piste balisée, tour de contrôle, hangar (sans avions).
   aeroport: () => {
     const p = [dalle(0.7, 0.62, C.herbe)];
     p.push(boite(0.68, 0.014, 0.1, C.asphalte, 0, 0, 0.14));
@@ -479,7 +471,7 @@ const MODELES = {
     p.push(piece(new THREE.CylinderGeometry(0.08, 0.08, 0.2, 12, 1, false, 0, Math.PI), C.toleGris, -0.16, 0, -0.14, 0, 0, Math.PI / 2), boite(0.2, 0.006, 0.16, C.toleGris, -0.16, 0, -0.14));
     p.push(boite(0.08, 0.07, 0.004, C.sombre, -0.16, 0, -0.06));
     p.push(cyl(0.016, 0.02, 0.22, C.beton, 0.16, 0, -0.18, 10), cyl(0.032, 0.026, 0.04, C.vitre, 0.16, 0.22, -0.18, 10), cyl(0.034, 0.034, 0.006, C.sombre, 0.16, 0.26, -0.18, 10));
-    p.push(...immeuble(0.14, 0.06, 0.08, C.creme, 0.17, -0.07, 2), ...avion(0.05, 0.03, 0.2, C.acier), ...avion(-0.12, 0.03, -0.1, C.acier), ...drapeau(0.28, 0, -0.08, 0.16));
+    p.push(...immeuble(0.14, 0.06, 0.08, C.creme, 0.17, -0.07, 2), ...drapeau(0.28, 0, -0.08, 0.16));
     return p;
   },
   // Chantier naval : quai, portique à conteneurs, navire en cale, entrepôt.
