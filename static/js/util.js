@@ -146,3 +146,26 @@ export function rleTexte(b64, n) {
   for (let i = 0; i < n; i++) v[i] += 48;
   return new TextDecoder().decode(v);
 }
+
+/** Met a jour `cible` vers `html` sans remplacer les elements qui restent
+ *  (les boutons ne disparaissent pas sous le clic, les champs saisis gardent
+ *  leur valeur). */
+export function morph(cible, html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  morphEnfants(cible, t.content);
+}
+function morphEnfants(a, b) {
+  const an = [...a.childNodes], bn = [...b.childNodes];
+  for (let k = 0; k < bn.length; k++) {
+    const x = an[k], y = bn[k];
+    if (!x) { a.appendChild(y.cloneNode(true)); continue; }
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+    if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+    for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    if (x.tagName === 'INPUT' && x.type === 'checkbox') x.checked = y.hasAttribute('checked');
+    morphEnfants(x, y);
+  }
+  for (let k = an.length - 1; k >= bn.length; k--) a.removeChild(an[k]);
+}

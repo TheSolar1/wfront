@@ -456,7 +456,7 @@ pub fn entre(p: &Pays, a0: usize, a1: usize) -> f64 {
 pub fn soldats(m: &Monde, pid: u32) -> (f64, f64) {
     let Some(p) = m.pays.get(&pid) else { return (0.0, 0.0) };
     let formation: f64 = p.formation.iter().map(|l| l.n).sum();
-    let attaques: f64 = m.attaques.values().filter(|a| a.de == pid).map(|a| a.troupes.max(0.0)).sum();
+    let attaques: f64 = m.attaques.values().map(|a| if a.de == pid { a.troupes.max(0.0) } else if a.cible == Some(pid) { a.defense.max(0.0) } else { 0.0 }).sum();
     let ordre: f64 = m.revoltes.values().filter(|r| r.pays == pid).map(|r| r.forces).sum();
     (p.troupes + attaques + ordre, formation)
 }
@@ -624,6 +624,8 @@ fn duree_conversion(i: usize) -> i64 {
 /// tous les ~2000 jours par case), terre neutre annexee (dix fois moins).
 const TAUX_CONQUISE: f64 = 1.0 / (2000.0 * 86_400.0);
 const TAUX_NEUTRE: f64 = 1.0 / (20_000.0 * 86_400.0);
+/// Revoltes populaires (opinion a 0) : par case et par seconde.
+const TAUX_POPULAIRE: f64 = 1.0 / (4000.0 * 86_400.0);
 
 /// Suivi des cases d'une autre religion (toutes les minutes) et combats
 /// du maintien de l'ordre (a chaque tick).
@@ -660,12 +662,25 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
     let mut departs: Vec<(u32, usize)> = Vec::new();
     let mut deja: HashSet<u32> = m.revoltes.values().map(|r| r.pays).collect();
     let mut conversions: Vec<(usize, u8)> = Vec::new();
+    let mut populaires: Vec<(u32, usize)> = Vec::new();
     for i in 0..m.cases.len() {
         let c = &m.cases[i];
         let Some(pid) = c.proprio else { continue };
         let Some(p) = m.pays.get(&pid) else { continue };
+        // Population mecontente : plus de revoltes (jusqu'a 5 fois plus).
+        let colere = 1.0 + 4.0 * crate::opinion::greve(p.opinion);
         if p.religion == 0 || c.rel == 0 || c.rel == p.religion || origine(m, pid, i) {
             m.occupations.remove(&i);
+            // Revolte populaire : l'opinion est au plus bas.
+            if p.opinion < crate::opinion::SEUIL_REVOLTE && !c.revolte && p.protection <= maint && !deja.contains(&pid) && c.hab > 0.0 {
+                let ordre = (1.0 - 0.15 * police.get(&pid).copied().unwrap_or(0.0)).max(0.1);
+                let surface = 1.0 / (m.echelle() * m.echelle());
+                let rage = (crate::opinion::SEUIL_REVOLTE - p.opinion) / crate::opinion::SEUIL_REVOLTE;
+                if rng.gen::<f64>() < TAUX_POPULAIRE * rage * ordre * surface * pas {
+                    populaires.push((pid, i));
+                    deja.insert(pid);
+                }
+            }
             continue;
         }
         let o = match m.occupations.get(&i) {
@@ -690,7 +705,7 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
         let ordre = (1.0 - 0.15 * police.get(&pid).copied().unwrap_or(0.0)).max(0.1);
         // Par case de la carte de reference : 9 fois moins par case fine.
         let surface = 1.0 / (m.echelle() * m.echelle());
-        let taux = if o.conquise { TAUX_CONQUISE } else { TAUX_NEUTRE } * ordre * surface * if integration { 0.6 } else { 1.0 };
+        let taux = if o.conquise { TAUX_CONQUISE } else { TAUX_NEUTRE } * ordre * surface * colere * if integration { 0.6 } else { 1.0 };
         if rng.gen::<f64>() < taux * pas {
             departs.push((pid, i));
             deja.insert(pid);
@@ -708,10 +723,18 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
     for (pid, i) in departs {
         demarrer_revolte(m, pid, i);
     }
+    for (pid, i) in populaires {
+        revolte(m, pid, i, true);
+    }
 }
 
 /// Une region d'une autre religion se souleve autour de la case `i`.
 pub fn demarrer_revolte(m: &mut Monde, pid: u32, i: usize) {
+    revolte(m, pid, i, false)
+}
+
+/// Soulevement autour de la case `i` (religieux ou populaire).
+fn revolte(m: &mut Monde, pid: u32, i: usize, populaire: bool) {
     let rel = m.cases[i].rel;
     let mut zone = vec![i];
     let mut vus: HashSet<usize> = HashSet::from([i]);
@@ -738,14 +761,14 @@ pub fn demarrer_revolte(m: &mut Monde, pid: u32, i: usize) {
     }
     let maint = chrono::Utc::now().timestamp();
     let id = m.nouvel_id();
-    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0 });
+    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0, populaire, auto: true });
     let nom = m.nom_pays(pid);
     m.evenement(
         Some(pid),
         "alerte",
         format!(
-            "Révolte ({}) : {} rebelles se soulèvent sur {} provinces. Rétablissez l'ordre dans les 3 jours (Population > Révoltes), sinon la région deviendra neutre.",
-            nom_religion(rel).to_lowercase(),
+            "{} : {} rebelles se soulèvent sur {} provinces. Rétablissez l'ordre dans les 3 jours (Population > Révoltes), sinon la région deviendra neutre.",
+            if populaire { "Révolte populaire (opinion au plus bas)".to_string() } else { format!("Révolte ({})", nom_religion(rel).to_lowercase()) },
             rebelles,
             zone.len()
         ),
@@ -767,6 +790,33 @@ pub fn reprimer(m: &mut Monde, pid: u32, id: u32, troupes: f64) -> Result<String
     m.revoltes.get_mut(&id).unwrap().forces += n;
     Ok(format!("{} soldats partent rétablir l'ordre.", n))
 }
+
+/// Reprend la main sur une revolte : retirer des soldats (`retrait`, la
+/// repression automatique s'arrete) ou la rendre automatique (`auto`).
+pub fn ordre_revolte(m: &mut Monde, pid: u32, id: u32, op: &str, n: f64) -> Result<String, String> {
+    let r = m.revoltes.get_mut(&id).filter(|r| r.pays == pid).ok_or("Révolte introuvable.")?;
+    match op {
+        "auto" => {
+            r.auto = true;
+            Ok("Répression automatique : l'armée enverra ce qu'il faut.".into())
+        }
+        "retrait" => {
+            let n = if n.is_finite() { n.floor().min(r.forces.floor()) } else { 0.0 };
+            if n < 1.0 {
+                return Err("Aucun soldat à retirer.".into());
+            }
+            r.forces -= n;
+            r.auto = false;
+            m.pays.get_mut(&pid).unwrap().troupes += n;
+            Ok(format!("{} soldats rentrent ; la répression automatique est suspendue.", n))
+        }
+        _ => Err("Ordre inconnu.".into()),
+    }
+}
+
+/// Delai avant que l'armee n'intervienne d'elle-meme (le joueur en ligne
+/// a le temps de choisir).
+const DELAI_REPRESSION: i64 = 60;
 
 /// Combats du maintien de l'ordre et fin des revoltes.
 fn maintien_ordre(m: &mut Monde, dt: f64) {
@@ -791,6 +841,22 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
             }
             continue;
         }
+        // Repression automatique : l'armee envoie de quoi l'emporter (rebelles
+        // x 1,5), meme si le joueur n'est pas la.
+        if r.auto && maint - r.debut >= DELAI_REPRESSION {
+            let besoin = (r.rebelles * 1.5 - r.forces).floor();
+            if let Some(p) = m.pays.get_mut(&r.pays) {
+                let n = besoin.min((p.troupes * p.part_defense.max(0.3)).floor());
+                if besoin >= 10.0 && n >= 10.0 {
+                    let premier = r.forces < 1.0 && r.morts_soldats < 1.0;
+                    p.troupes -= n;
+                    r.forces += n;
+                    if premier {
+                        m.evenement(Some(r.pays), "militaire", format!("Répression automatique : {} soldats partent rétablir l'ordre.", n), r.cases.first().copied());
+                    }
+                }
+            }
+        }
         // Combat : les rebelles se battent chez eux (+30 %).
         if r.forces > 0.0 && r.rebelles > 0.0 {
             const K: f64 = 0.004;
@@ -811,6 +877,7 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
             }
             if let Some(p) = m.pays.get_mut(&r.pays) {
                 p.pop = (p.pop - df / 1000.0).max(0.0);
+                p.deuil += df;
             }
             if r.rebelles < 1.0 {
                 for &k in &r.cases {
@@ -824,6 +891,7 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
                 );
                 if let Some(p) = m.pays.get_mut(&r.pays) {
                     p.troupes += r.forces;
+                    p.gloire += 10.0;
                 }
                 let c0 = r.cases[0];
                 m.evenement(Some(r.pays), "victoire", maint_ordre, Some(c0));

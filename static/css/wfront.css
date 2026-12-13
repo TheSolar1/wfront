@@ -1082,3 +1082,51 @@ body[data-mode="dev"] .wf-apps-vex, body[data-mode="dev"] .wf-lien-vex { display
 .wf-cmd-besoin .neg { color: var(--danger); }
 .wf-cmd-pied { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: auto; }
 .wf-cmd-pied small { color: var(--text-dim); display: inline-flex; gap: 5px; align-items: center; }
+
+/* Opinion publique : detail des raisons */
+.wf-op { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+.wf-op-ligne { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.wf-op-ligne.total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; font-weight: 600; }
+
+/* Fenetre de bataille (bataille.rs) : en haut a droite de la carte */
+.wf-bataille {
+  position: absolute; top: 70px; right: 12px; z-index: 8; width: min(380px, calc(100% - 24px)); max-height: calc(100% - 170px); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--panel-border); border-radius: 12px; box-shadow: var(--shadow); padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 8px; font-size: 13px;
+}
+.wf-bataille[hidden] { display: none; }
+body.wf-panneau-ouvert .wf-bataille { right: 492px; }
+body.wf-panneau-ouvert.wf-panneau-large .wf-bataille { right: 692px; }
+.wf-bataille-tete { display: flex; align-items: center; gap: 6px; }
+.wf-bataille-tete > .ico { color: #e67e22; }
+.wf-bataille-tete b { font-size: 15px; }
+.wf-bataille-tete span { color: var(--text-dim); font-size: 12px; }
+.wf-bataille-camps { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: start; }
+.wf-bataille-camp { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wf-bataille-camp:last-child { text-align: right; align-items: flex-end; }
+.wf-bataille-camp small { color: var(--text-dim); font-size: 11.5px; }
+.wf-bataille-nom { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wf-bataille-nom b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-bataille-camp:last-child .wf-bataille-nom { flex-direction: row-reverse; }
+.wf-bataille-n { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; margin-top: 4px; }
+.wf-bataille-l { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.wf-bataille-camp:last-child .wf-bataille-l { flex-direction: row-reverse; }
+.wf-bataille-vs { align-self: center; color: #e67e22; font-size: 18px; }
+.wf-bataille-rapport { display: flex; height: 10px; border-radius: 99px; overflow: hidden; background: var(--border); }
+.wf-bataille-rapport > div { transition: width .6s ease; }
+.wf-bataille-etat { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.wf-bataille-etat span { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.wf-bataille-courbe { width: 100%; height: 34px; border-radius: 6px; color: var(--text-dim); }
+.wf-bataille-front { color: var(--text-dim); font-size: 12px; }
+.wf-bataille-ordres { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+.wf-bataille-ordres .wf-aide { margin: 0; }
+.wf-bataille-mat { display: flex; flex-direction: column; gap: 4px; }
+.wf-bataille-mat label { display: grid; grid-template-columns: 1fr 76px; align-items: center; gap: 6px; font-size: 12.5px; }
+.wf-bataille-boutons { display: flex; gap: 6px; flex-wrap: wrap; }
+.wf-segment.plein { display: flex; }
+.wf-segment.plein button { flex: 1; justify-content: center; }
+.wf-troupes-off { display: flex; gap: 8px; align-items: center; }
+.wf-troupes-bat { color: #e67e22; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 760px) {
+  .wf-bataille, body.wf-panneau-ouvert .wf-bataille { top: auto; bottom: 150px; right: 12px; max-height: 50vh; }
+}

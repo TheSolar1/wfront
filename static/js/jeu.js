@@ -5,8 +5,8 @@
 // ══════════════════════════════════════════════════════════════════
 
 import { Carte } from './carte.js';
-import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte } from './util.js';
-import { PANNEAUX, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
+import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
+import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
 
 const $ = s => document.querySelector(s);
 const corps = document.body;
@@ -156,6 +156,8 @@ function recevoirEtat(e) {
   S.carte.setRelations(S.relations);
   S.carte.majEtat(e);
   majTroupes();
+  surveillerBatailles();
+  majBataille();
   majPropositions();
   recuA = performance.now();
 
@@ -168,6 +170,7 @@ function recevoirEtat(e) {
         const [ic] = ICONES_EVT[ev.genre] || ['circle-info'];
         toast(ev.texte, ev.genre === 'alerte' || ev.genre === 'nucleaire' || ev.genre === 'guerre' ? 'alerte' : ev.genre === 'victoire' ? 'ok' : 'info', ic, ev.case);
       }
+      if (ev.attaque) notifierAttaque(ev);
     }
   }
   if (S.evenements.length > 400) S.evenements.splice(0, S.evenements.length - 400);
@@ -291,6 +294,7 @@ const MENU = [
   ['carte', 'Carte du monde', 'earth-europe'], ['pays', 'Mon pays', 'landmark-flag'], ['population', 'Population', 'people-group'], ['recherche', 'Recherche', 'flask'], ['fabrication', 'Usines', 'industry'],
   ['armee', 'Armée', 'person-military-rifle'], ['blocs', 'Alliances', 'handshake'], ['marche', 'Marché', 'store'],
   ['classement', 'Classement', 'trophy'], ['chat', 'Messages', 'comments'], ['aide', 'Guide', 'book-open'],
+  ['parametres', 'Paramètres', 'gear'],
 ];
 
 function construireMenu() {
@@ -539,8 +543,10 @@ function majTroupes() {
   r.style.setProperty('--pct', ((r.value - r.min) / (r.max - r.min) * 100).toFixed(1) + '%');
   $('#wf-ratio-val').textContent = Math.round(S.ratio * 100) + ' %';
   document.querySelectorAll('#wf-troupes [data-ratio]').forEach(b => b.classList.toggle('actif', Math.round(S.ratio * 100) === +b.dataset.ratio));
-  const nb = S.attaques.filter(a => a.de === m.id).length;
-  $('#wf-troupes-off').textContent = nb ? `${nb} offensive${nb > 1 ? 's' : ''}` : '';
+  const nb = S.attaques.filter(a => a.de === m.id && a.cible == null).length;
+  const bat = batailles(S);
+  $('#wf-troupes-off').innerHTML = (bat.length ? `<button class="wf-lien wf-troupes-bat" data-act="bataille_ouvrir" data-id="${bat[0].id}">${ico('explosion')} ${bat.length} bataille${bat.length > 1 ? 's' : ''}</button>` : '')
+    + (nb ? `<span>${nb} expansion${nb > 1 ? 's' : ''}</span>` : '');
 }
 
 function choisirRatio(pct) {
@@ -949,6 +955,50 @@ async function executerOrdre(i) {
 // ══════════════════════════════════════════════════════════════════
 // Notifications et fenetres
 // ══════════════════════════════════════════════════════════════════
+// ── Fenetre de bataille, en direct ──
+S.bataille = null;
+S.bataillesMat = {};
+const batVues = new Set();
+/** Une nouvelle offensive ennemie contre moi : la fenetre s'ouvre seule. */
+function surveillerBatailles() {
+  if (!S.moi) return;
+  for (const a of batailles(S)) {
+    if (batVues.has(a.id)) continue;
+    batVues.add(a.id);
+    if (a.cible === S.moi.id && S.bataille == null) S.bataille = a.id;
+  }
+}
+let dernierBat = '';
+function majBataille(force) {
+  const el = $('#wf-bataille');
+  if (!el) return;
+  if (S.bataille != null && !batailles(S).some(a => a.id === S.bataille)) S.bataille = null;
+  const html = S.bataille != null ? fenetreBataille(S) : '';
+  el.hidden = !html;
+  if (!html) { el.innerHTML = ''; dernierBat = ''; return; }
+  if (!force && html === dernierBat) return;
+  // Mise a jour sur place : les boutons restent cliquables chaque seconde.
+  if (force) el.innerHTML = html; else morph(el, html);
+  dernierBat = html;
+}
+
+// ── Parametres (gardes dans ce navigateur) ──
+S.params = (() => { try { return JSON.parse(localStorage.getItem('wf-params') || '{}') || {}; } catch (x) { return {}; } })();
+function sauverParams() { try { localStorage.setItem('wf-params', JSON.stringify(S.params)); } catch (x) {} }
+
+/** Notification du navigateur « on vous attaque » (onglet cache seulement,
+ *  une toutes les 15 s au plus). */
+let derniereNotif = 0;
+function notifierAttaque(ev, essai = false) {
+  if (!S.params.notifAttaque || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (!essai && (!document.hidden || Date.now() - derniereNotif < 15000)) return;
+  derniereNotif = Date.now();
+  try {
+    const n = new Notification(`WFront${S.moi ? ' · ' + S.moi.nom : ''} : on vous attaque !`, { body: ev.texte, icon: 'static/img/wfront.svg', tag: 'wf-attaque', renotify: true });
+    n.onclick = () => { window.focus(); if (ev.case != null) S.carte.centrerSur(ev.case, 30); n.close(); };
+  } catch (x) {}
+}
+
 // ── Mise a jour depuis GitHub (panneau d'administration) ──
 async function majVerifier() {
   if (!S.maj) S.maj = { chargement: true };
@@ -1338,6 +1388,41 @@ const ACTIONS = {
   recruter: () => agir('recruter', { n: Math.floor(+val('pop-recruter') || 0) }),
   demobiliser: () => agir('demobiliser', { n: Math.floor(+val('pop-demob') || 0) }),
   recrut_auto: (d, el) => agir('recrutement_auto', { actif: el.checked }),
+  // ── Batailles ──
+  bataille_ouvrir: d => { S.bataille = +d.id; majBataille(true); },
+  bataille_fermer: () => { S.bataille = null; majBataille(true); },
+  bataille_suivante: () => {
+    const l = batailles(S);
+    const k = l.findIndex(a => a.id === S.bataille);
+    S.bataille = l.length ? l[(k + 1) % l.length].id : null;
+    majBataille(true);
+  },
+  front: d => agir('front', { id: +d.id, op: d.op, posture: d.posture }),
+  front_n: d => {
+    const n = +($('#front-n-' + d.id)?.value || 0);
+    agir('front', { id: +d.id, op: d.op, n });
+  },
+  front_mat_choix: d => { S.bataillesMat[d.id] = !S.bataillesMat[d.id]; majBataille(true); },
+  front_materiel: async d => {
+    const materiel = {};
+    document.querySelectorAll('#wf-bataille [data-mat]').forEach(i => { const n = Math.max(0, Math.floor(+i.value || 0)); if (n) materiel[i.dataset.mat] = n; });
+    const r = await agir('front', { id: +d.id, op: 'materiel', materiel });
+    if (r.ok) { S.bataillesMat[d.id] = false; majBataille(true); }
+  },
+  defense_part: () => agir('defense_part', { part: +($('#def-part')?.value ?? 50) / 100 }),
+  revolte_auto: d => agir('ordre_revolte', { revolte: +d.id, op: 'auto' }),
+  revolte_retrait: d => agir('ordre_revolte', { revolte: +d.id, op: 'retrait', n: +($('#rev-' + d.id)?.value || 0) }),
+  notif_attaque: async (d, el) => {
+    const voulu = el.checked;
+    if (voulu && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (x) {}
+    }
+    S.params.notifAttaque = voulu && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    sauverParams();
+    if (voulu && !S.params.notifAttaque) toast('Notifications refusées par le navigateur.', 'alerte', 'bell-slash');
+    majPanneau(true);
+  },
+  notif_essai: () => notifierAttaque({ texte: 'Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.', case: S.moi ? S.moi.capitale : null }, true),
   natalite: () => agir('natalite', { prime: +val('pop-prime') || 0 }),
   tva: () => agir('tva', { taux: (+val('tva-taux') || 0) / 100 }),
   pop_qte: d => { const i = document.getElementById(d.champ); if (i) i.value = d.v; },
@@ -1567,6 +1652,10 @@ document.addEventListener('input', e => {
 
 // Campagne de natalite : apercu en direct du curseur de prime.
 document.addEventListener('input', e => {
+  if (e.target.id === 'def-part') {
+    const o = document.getElementById('def-part-val'); if (o) o.textContent = e.target.value + ' %';
+    return;
+  }
   if (e.target.id === 'tva-taux') {
     const v = +e.target.value;
     const o = document.getElementById('tva-val'); if (o) o.textContent = v + ' %';

@@ -165,7 +165,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
         }
     }
     let id = m.nouvel_id();
-    m.attaques.insert(id, Attaque { id, de: pid, cible, troupes: envoi, vise: i, prises: 0, progres: 0.0, bateau });
+    m.attaques.insert(id, Attaque::nouvelle(id, pid, cible, envoi, i, bateau));
     m.pays.get_mut(&pid).unwrap().troupes -= envoi;
     let quoi = match (cible, bateau.is_some()) {
         (_, true) => format!("{} troupes embarquent pour un débarquement.", envoi),
@@ -174,7 +174,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
     };
     if let Some(d) = cible {
         let nom = m.nom_pays(pid);
-        m.evenement(Some(d), "alerte", format!("{} lance une offensive sur votre territoire !", nom), Some(i));
+        m.attaque(d, format!("{} lance une offensive sur votre territoire !", nom), Some(i));
     }
     Ok(quoi)
 }
@@ -186,6 +186,7 @@ pub fn rappeler(m: &mut Monde, pid: u32, id: u32) -> Result<String, String> {
         return Err("Les troupes sont en mer : impossible de les rappeler.".into());
     }
     m.attaques.remove(&id);
+    crate::bataille::fin(m, &a);
     if let Some(p) = m.pays.get_mut(&pid) {
         p.troupes += a.troupes;
     }
@@ -219,7 +220,9 @@ pub fn reserves(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
         if p.recrut_auto {
             let en_formation: f64 = p.formation.iter().map(|l| l.n).sum();
             let place = b.troupes_max - p.troupes - en_formation;
-            let n = (croissance(p, b.troupes_max, en_formation) * dt).min(place).min(b.chomeurs);
+            // Population mecontente : moins de volontaires.
+            let volontaires = 1.0 - 0.7 * b.greve;
+            let n = (croissance(p, b.troupes_max, en_formation) * dt * volontaires).min(place).min(b.chomeurs);
             if n > 0.0 {
                 incorporer(p, n, temps + b.duree_formation);
             }
@@ -268,6 +271,7 @@ pub fn avancer(m: &mut Monde, dt: f64) {
         let Some(mut a) = m.attaques.remove(&id) else { continue };
         let fini = avancer_une(m, &mut a, dt);
         if fini {
+            crate::bataille::fin(m, &a);
             if let Some(p) = m.pays.get_mut(&a.de) {
                 if !p.elimine {
                     p.troupes += a.troupes.max(0.0);
@@ -318,6 +322,10 @@ fn avancer_une(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
         }
         return false;
     }
+    // Contre une nation : une vraie bataille (bataille.rs).
+    if a.cible.is_some() {
+        return !crate::bataille::combat(m, a, dt);
+    }
     !prendre_voisines(m, a, dt)
 }
 
@@ -339,7 +347,7 @@ fn prendre_voisines(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
 /// Case du front la plus proche de la case visee : recherche en anneaux
 /// autour de la case visee (la carte compte des millions de cases), puis
 /// parcours complet en dernier recours.
-fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
+pub(crate) fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
     let ok = |i: usize| {
         let c = &m.cases[i];
         c.proprio == a.cible && est_terre(c.terrain) && !m.zone_morte(i) && touche(m, a.de, i)
@@ -377,7 +385,7 @@ fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
 }
 
 /// Prend la case `i` si les troupes suffisent.
-fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
+pub(crate) fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
     let mut cout = cout_case(m, i);
     if m.cases[i].proprio.is_none() && m.pays.get(&a.de).map(|p| p.spe == "batisseuse").unwrap_or(false) {
         cout *= 0.75;
@@ -408,6 +416,8 @@ fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
             }
             tues(m, d, pertes);
             tues(m, a.de, cout);
+            let e = m.echelle();
+            crate::opinion::victoire(m, a.de, 1.0 / (e * e));
             capturer(m, a.de, i);
         }
         None => {
@@ -423,6 +433,7 @@ fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
 fn tues(m: &mut Monde, pid: u32, n: f64) {
     if let Some(p) = m.pays.get_mut(&pid) {
         p.pop = (p.pop - n.max(0.0) / 1000.0).max(0.0);
+        p.deuil += n.max(0.0);
     }
 }
 
@@ -480,6 +491,9 @@ mod tests {
         assert!(etendre(&mut m, a, voisine_b, 0.5, 0).is_err(), "pas de guerre : refusé");
         let ja = Joueur { user_id: 1, nom: "A", admin: false, triche: false };
         jeu::commande(&mut m, &ja, &json!({"action": "guerre", "pays": b}), &regles).unwrap();
+        let alerte = m.evenements.iter().find(|e| e.attaque).expect("alerte d'attaque");
+        assert_eq!(alerte.pays, Some(b));
+        assert!(serde_json::to_string(alerte).unwrap().contains("\"attaque\":true"));
         m.pays.get_mut(&a).unwrap().troupes = 5000.0;
         m.pays.get_mut(&b).unwrap().troupes = 50.0;
         etendre(&mut m, a, voisine_b, 1.0, chrono::Utc::now().timestamp()).unwrap();

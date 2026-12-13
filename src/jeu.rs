@@ -96,6 +96,8 @@ pub struct Bilan {
     /// Habitants par religion (id, habitants).
     pub religions: Vec<(u8, f64)>,
     pub revoltes: u32,
+    /// Greves (0 a 1) : part des actifs qui refusent de travailler en plus.
+    pub greve: f64,
     // ── Armee (armee.rs) ──
     pub mult_attaque: f64,
     pub mult_defense: f64,
@@ -213,7 +215,8 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         // TVA : au-dela de 20 %, une partie des actifs ne veut plus
         // travailler (le salaire net ne vaut plus la peine).
         b.tva = p.tva.clamp(0.0, demo::TVA_MAX);
-        b.participation = demo::participation(b.tva);
+        b.greve = crate::opinion::greve(p.opinion);
+        b.participation = demo::participation(b.tva) * (1.0 - 0.5 * b.greve);
         let civils = (b.actifs - sold - recr).max(0.0);
         let dispo = civils * b.participation;
         b.travailleurs = dispo.min(b.emplois);
@@ -1183,8 +1186,23 @@ pub fn capturer(m: &mut Monde, pid: u32, i: usize) {
     }
     if let Some(a) = ancien {
         let nom_def = m.nom_pays(a);
-        m.evenement(Some(a), "alerte", format!("{} s'est emparé d'une de vos provinces.", nom_att), Some(i));
-        m.evenement(Some(pid), "victoire", format!("Province conquise sur {}.", nom_def), Some(i));
+        // Sur la carte fine, une offensive prend des dizaines de cases par
+        // minute : une annonce toutes les 30 s au plus (la fenetre de
+        // bataille montre le reste).
+        let maint = maintenant();
+        let e = m.annonces_prises.entry((pid, a)).or_insert((0, 0));
+        e.1 += 1;
+        if maint - e.0 >= 30 {
+            let n = e.1;
+            *e = (maint, 0);
+            if n <= 1 {
+                m.evenement(Some(a), "alerte", format!("{} s'est emparé d'une de vos provinces.", nom_att), Some(i));
+                m.evenement(Some(pid), "victoire", format!("Province conquise sur {}.", nom_def), Some(i));
+            } else {
+                m.evenement(Some(a), "alerte", format!("{} s'est emparé de {} de vos provinces.", nom_att, n), Some(i));
+                m.evenement(Some(pid), "victoire", format!("{} provinces conquises sur {}.", n, nom_def), Some(i));
+            }
+        }
         if capitale_tombee {
             let butin = m.pays.get(&a).map(|p| (p.res[CR] * 0.25).floor()).unwrap_or(0.0);
             if let Some(p) = m.pays.get_mut(&a) {
@@ -1969,8 +1987,10 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     inventions(m, &bl, dt, &mut rng);
     // ── Troupes et offensives (facon OpenFront) ──
     front::reserves(m, &bl, dt);
+    crate::bataille::repartir(m, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
+    crate::opinion::evoluer(m, &bl, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -2377,6 +2397,7 @@ fn missions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
                 let k = (feu_sol * 0.4).min(po.troupes);
                 po.troupes -= k;
                 po.pop = (po.pop - k / 1000.0).max(0.0);
+                po.deuil += k;
                 detruits += k.round();
             }
         }
@@ -2396,7 +2417,7 @@ fn missions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
         );
         if let Some(o) = proprio_cible {
             if o != pid {
-                m.evenement(Some(o), "alerte", format!("Raid aérien de {} ! {} appareils abattus.", nom_att, perdus), Some(cible));
+                m.attaque(o, format!("Raid aérien de {} ! {} appareils abattus.", nom_att, perdus), Some(cible));
             }
         }
         if unites.is_empty() {
@@ -2560,7 +2581,7 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
             m.evenement(Some(pid), "militaire", format!("{} : impact confirmé.", nom_u), Some(cible));
             if let Some(d) = defenseur {
                 if d != pid {
-                    m.evenement(Some(d), "alerte", format!("{} de {} a frappé votre territoire !", nom_u, nom_att), Some(cible));
+                    m.attaque(d, format!("{} de {} a frappé votre territoire !", nom_u, nom_att), Some(cible));
                 }
             }
         }
@@ -2898,6 +2919,18 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         "rappeler" => {
             let id = u(cmd, "id").ok_or("Offensive manquante.")? as u32;
             front::rappeler(m, pid, id)
+        }
+        // ── Batailles (bataille.rs) ──
+        "front" => crate::bataille::ordre(m, pid, cmd),
+        "defense_part" => {
+            let part = cmd.get("part").and_then(|v| v.as_f64()).filter(|x| x.is_finite()).ok_or("Part invalide.")?;
+            let part = (part.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+            m.pays.get_mut(&pid).unwrap().part_defense = part;
+            Ok(format!("Défense automatique : {} % de la réserve part défendre les fronts.", (part * 100.0).round()))
+        }
+        "ordre_revolte" => {
+            let id = u(cmd, "revolte").ok_or("Révolte manquante.")? as u32;
+            demo::ordre_revolte(m, pid, id, cmd.get("op").and_then(|v| v.as_str()).unwrap_or(""), cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0))
         }
         // ── Population, armee de citoyens, revoltes ──
         "recruter" => front::recruter(m, pid, &b, cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0)),
@@ -3410,7 +3443,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : lancement nucléaire détecté depuis {} !", nom), Some(cible));
             }
             if let Some(o) = m.cases[cible].proprio {
-                m.evenement(Some(o), "alerte", format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
+                m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
             }
             Ok(format!("{} lancé, impact dans {} s.", ud.nom, (duree / regles.vitesse).round()))
         }
@@ -3943,6 +3976,15 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         formation: vec![],
         tva: 0.2,
         materiel: BTreeMap::new(),
+        regime: 0,
+        soumission: 0.0,
+        opinion: 60.0,
+        opinion_facteurs: vec![],
+        deuil: 0.0,
+        gloire: 0.0,
+        greve: false,
+        part_defense: 0.5,
+        front_prioritaire: None,
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),
@@ -4004,6 +4046,7 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
     }
     let (na, nc) = (m.nom_pays(pid), m.nom_pays(cible));
     m.evenement(None, "guerre", format!("{} déclare la guerre à {} !", na, nc), Some(m.pays[&cible].capitale));
+    m.attaque(cible, format!("{} vous déclare la guerre !", na), Some(m.pays[&cible].capitale));
     if adversaires.len() > 1 {
         let bn = m.pays[&cible].bloc.and_then(|b| m.blocs.get(&b)).map(|b| b.nom.clone()).unwrap_or_default();
         m.evenement(None, "guerre", format!("Défense collective : tout le bloc {} entre en guerre contre {}.", bn, na), None);

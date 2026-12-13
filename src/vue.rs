@@ -218,6 +218,7 @@ pub fn init(m: &Monde, nom: &str, admin: bool, vitesse: f64, vex_url: &str) -> S
             "troupes": { "cout_neutre": crate::front::COUT_NEUTRE / (m.echelle() * m.echelle()), "portee_bateau": m.portee(crate::front::PORTEE_BATEAU as f64), "portee_cote": m.portee(crate::front::PORTEE_COTE as f64) },
             "echelle": m.echelle(),
             "religions": crate::demographie::RELIGIONS,
+            "regimes": crate::opinion::NOMS_REGIMES,
             "demographie": { "emplois_par_niveau": crate::demographie::EMPLOIS_PAR_NIVEAU, "prime_max": crate::demographie::PRIME_MAX, "age_actif": crate::demographie::AGE_ACTIF, "age_retraite": crate::demographie::AGE_RETRAITE },
             "file_fabrication": jeu::FILE_FABRICATION,
             "lignes_max": jeu::LIGNES_MAX,
@@ -287,6 +288,7 @@ pub fn pays_publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Vec<Value> {
                 "spe": p.spe,
                 "capitale": p.capitale,
                 "pays_reel": p.pays_reel,
+                "regime": p.regime,
                 "bloc": p.bloc,
                 "elimine": p.elimine,
                 "protection": (p.protection - maint).max(0),
@@ -406,8 +408,16 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
         .attaques
         .values()
         .filter(|a| pid.is_some() && (Some(a.de) == pid || a.cible == pid))
-        .map(|a| json!({"id": a.id, "de": a.de, "cible": a.cible, "troupes": a.troupes.floor(), "vise": a.vise, "prises": a.prises,
-            "bateau": a.bateau.map(|(c, r)| json!({"case": c, "reste": r}))}))
+        .map(|a| {
+            let att = Some(a.de) == pid;
+            let arr = |x: f64| (x * 100.0).round() / 100.0;
+            json!({"id": a.id, "de": a.de, "cible": a.cible, "troupes": a.troupes.floor(), "vise": a.vise, "prises": a.prises,
+                "bateau": a.bateau.map(|(c, r)| json!({"case": c, "reste": r})),
+                "defense": a.defense.floor(), "auto": a.defense_voulue.is_none(), "posture_att": a.posture_att, "posture_def": a.posture_def,
+                "mat": if att { json!(a.mat_att) } else { json!(a.mat_def) },
+                "pertes_att": a.pertes_att.round(), "pertes_def": a.pertes_def.round(), "reprises": a.reprises, "front": a.front,
+                "forces": a.forces.iter().map(|&x| arr(x)).collect::<Vec<_>>(), "serie": a.serie, "debut": a.debut})
+        })
         .collect();
     let missiles: Vec<Value> = m
         .missiles
@@ -486,9 +496,9 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
         .values()
         .map(|r| {
             let mien = Some(r.pays) == pid;
-            json!({ "id": r.id, "pays": r.pays, "cases": r.cases, "religion": r.religion, "limite": r.limite, "debut": r.debut,
+            json!({ "id": r.id, "pays": r.pays, "cases": r.cases, "religion": r.religion, "populaire": r.populaire, "limite": r.limite, "debut": r.debut,
                 "rebelles": if mien { json!(r.rebelles.round()) } else { Value::Null },
-                "forces": if mien { json!(r.forces.round()) } else { Value::Null } })
+                "forces": if mien { json!(r.forces.round()) } else { Value::Null }, "auto": r.auto })
         })
         .collect();
     // Historique de population : seulement les nouveaux points.
