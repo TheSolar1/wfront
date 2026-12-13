@@ -382,6 +382,18 @@ pub fn nom_recherche(id: &str) -> Option<String> {
     }
 }
 
+/// La derniere technologie : elle exige tout l'arbre, et au moins
+/// DUREE_FINALE secondes reelles de recherche (des semaines de jeu).
+pub const TECH_FINALE: &str = "mil_nucleaire";
+pub const DUREE_FINALE: i64 = 14 * 86_400;
+/// Armes qu'on ne fabrique et ne tire qu'avec la technologie finale.
+pub const ARMES_ULTIMES: &[&str] = &["ogive_nucleaire", "ogive_h", "bombe_antimatiere", "bombe_trou_noir", "generateur_point_zero"];
+
+/// Technologies qui manquent encore pour lancer la technologie finale.
+pub fn manque_finale(p: &Pays) -> Vec<&'static str> {
+    TECHS.iter().filter(|t| t.id != TECH_FINALE && !p.a(t.id)).map(|t| t.nom).collect()
+}
+
 /// Prix (credits) d'un point de recherche et d'un point d'influence au marche.
 pub const PRIX_POINT_RECHERCHE: f64 = 12.0;
 pub const PRIX_INFLUENCE: f64 = 30.0;
@@ -1471,6 +1483,9 @@ fn fabriquer_chaine(m: &mut Monde, pid: u32, b: &Bilan, cmd: &Value) -> Result<S
     let qte = u(cmd, "qte").unwrap_or(1).clamp(1, 1000) as f64;
     let d = fab::produit(&objet).ok_or("Recette inconnue.")?;
     let p = &m.pays[&pid];
+    if ARMES_ULTIMES.contains(&objet.as_str()) && !p.a(TECH_FINALE) {
+        return Err(format!("{} exige la technologie finale « Dissuasion nucléaire » (tout l'arbre de recherche).", d.nom));
+    }
     let mut dispo: HashMap<String, f64> = p.stock.clone().into_iter().collect();
     let mut plan = Vec::new();
     let mut minerai = HashMap::new();
@@ -1530,6 +1545,9 @@ fn commander_fabrication(m: &mut Monde, pid: u32, b: &Bilan, action: &str, cmd: 
         ("raffinerie", duree_lot(t, qte), fab::nom_objet(&objet))
     } else {
         let d = fab::produit(&objet).ok_or("Recette inconnue.")?;
+        if ARMES_ULTIMES.contains(&objet.as_str()) && !m.pays[&pid].a(TECH_FINALE) {
+            return Err(format!("{} exige la technologie finale « Dissuasion nucléaire » (tout l'arbre de recherche).", d.nom));
+        }
         if b.fab_max < d.niveau {
             return Err(format!("{} demande un complexe industriel de niveau {} (le vôtre : {}).", d.nom, d.niveau, b.fab_max));
         }
@@ -1657,6 +1675,9 @@ fn arme_speciale(m: &mut Monde, pid: u32, cmd: &Value, regles: &Regles) -> Resul
     let objet = s(cmd, "objet").to_string();
     if !matches!(objet.as_str(), "bombe_trou_noir" | "bombe_antimatiere" | "generateur_point_zero") {
         return Err("Arme inconnue.".into());
+    }
+    if !m.pays.get(&pid).map(|p| p.a(TECH_FINALE)).unwrap_or(false) {
+        return Err("Les armes ultimes exigent la technologie finale « Dissuasion nucléaire ».".into());
     }
     let cible = u(cmd, "cible").ok_or("Cible manquante.")? as usize;
     if cible >= m.cases.len() {
@@ -1835,6 +1856,23 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
             Some(t) => {
                 p.recherche_prog += pts;
                 let cout = cout_recherche(p, &t).unwrap_or(0.0);
+                // Technologie finale : jamais plus vite que DUREE_FINALE.
+                if t == TECH_FINALE {
+                    let maint = maintenant();
+                    if p.recherche_debut <= 0 {
+                        p.recherche_debut = maint;
+                    }
+                    let plafond = cout * ((maint - p.recherche_debut) as f64 / DUREE_FINALE as f64).min(1.0);
+                    if p.recherche_prog > plafond {
+                        p.recherche_stock += p.recherche_prog - plafond;
+                        p.recherche_prog = plafond;
+                    } else {
+                        // La reserve de points sert au fil du temps.
+                        let pris = p.recherche_stock.max(0.0).min(plafond - p.recherche_prog);
+                        p.recherche_stock -= pris;
+                        p.recherche_prog += pris;
+                    }
+                }
                 if p.recherche_prog >= cout {
                     let surplus = p.recherche_prog - cout;
                     match t.strip_prefix("am:") {
@@ -1853,6 +1891,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
                             p.recherche_stock -= pris;
                             p.recherche_prog = pris;
                             p.recherche = Some(n);
+                            p.recherche_debut = maintenant();
                             break;
                         }
                     }
@@ -3101,6 +3140,13 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let cout = cout_recherche(p, t).ok_or(if t.starts_with("am:") { "Niveau maximal atteint." } else { "Déjà recherchée." })?;
             // Arbre : chaque prerequis doit etre connu, en cours, ou plus tot
             // dans la file.
+            if t == TECH_FINALE {
+                let manque = manque_finale(p);
+                if !manque.is_empty() {
+                    return Err(format!("{} exige d'avoir terminé tout l'arbre de recherche : il manque encore {} technologie(s) ({}{}).",
+                        tech(t).map(|x| x.nom).unwrap_or(t), manque.len(), manque.iter().take(4).copied().collect::<Vec<_>>().join(", "), if manque.len() > 4 { "…" } else { "" }));
+                }
+            }
             if let Some(d) = tech(t) {
                 let manque: Vec<&str> = d
                     .prereq
@@ -3117,6 +3163,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 p.recherche_stock -= pris;
                 p.recherche_prog = pris;
                 p.recherche = Some(t.into());
+                p.recherche_debut = maintenant();
                 Ok(format!("Recherche lancée : {}.", nom))
             } else {
                 if p.file_recherche.len() >= 8 {
@@ -3389,6 +3436,9 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             // Arme nucleaire : soit de la matiere fissile brute (uranium enrichi
             // ou plutonium) + des explosifs de mise a feu, soit des ogives
             // fabriquees (ogive nucleaire, bombe H) qui contiennent deja tout.
+            if genre == "missile_nucleaire" && !m.pays[&pid].a(TECH_FINALE) {
+                return Err("L'arme nucléaire exige la technologie finale « Dissuasion nucléaire » (tout l'arbre de recherche).".into());
+            }
             let (matiere, explosifs, fissile) = if genre == "missile_nucleaire" && matches!(s(cmd, "fissile"), "ogive" | "ogive_h") {
                 let objet = if s(cmd, "fissile") == "ogive_h" { "ogive_h" } else { "ogive_nucleaire" };
                 let n = cmd.get("matiere").and_then(|v| v.as_f64()).unwrap_or(1.0).floor();
@@ -3976,6 +4026,7 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         formation: vec![],
         tva: 0.2,
         materiel: BTreeMap::new(),
+        recherche_debut: 0,
         regime: 0,
         soumission: 0.0,
         opinion: 60.0,
@@ -4231,6 +4282,29 @@ mod tests_armes {
         assert!(m.effets.iter().any(|e| e.genre == "antimatiere" && e.rayon == 3));
     }
 
+    /// L'arme nucleaire : tout l'arbre d'abord, puis 14 jours au moins.
+    #[test]
+    fn nucleaire_exige_tout_l_arbre_et_du_temps() {
+        let regles = Regles { protection_s: 0, vitesse: 1.0, monde_reel: false, largeur_monde: 500 };
+        let mut m = Monde::generer(60, 40, 7);
+        crate::essais::fonder(&mut m, 1, &regles);
+        let pid = *m.pays.keys().next().unwrap();
+        let j = Joueur { user_id: m.pays[&pid].user_id, nom: "Test", admin: false, triche: false };
+        let cmd = json!({ "action": "rechercher", "tech": TECH_FINALE });
+        assert!(commande(&mut m, &j, &cmd, &regles).is_err(), "arbre incomplet : refuse");
+        let p = m.pays.get_mut(&pid).unwrap();
+        p.techs = TECHS.iter().filter(|t| t.id != TECH_FINALE).map(|t| t.id.to_string()).collect();
+        p.recherche_stock = 1.0e9;
+        assert!(commande(&mut m, &j, &cmd, &regles).is_ok(), "arbre complet : accepte");
+        // Meme avec des points a revendre, rien n'est fini avant 14 jours.
+        tick(&mut m, 1.0);
+        assert!(!m.pays[&pid].a(TECH_FINALE));
+        assert!(m.pays[&pid].recherche_prog < tech(TECH_FINALE).unwrap().cout * 0.01);
+        m.pays.get_mut(&pid).unwrap().recherche_debut -= DUREE_FINALE;
+        tick(&mut m, 1.0);
+        assert!(m.pays[&pid].a(TECH_FINALE), "14 jours plus tard : acquise");
+    }
+
     /// Recette qui debloque un batiment : la centrale a fusion exige un
     /// reacteur a fusion fabrique, consomme a la construction.
     #[test]
@@ -4242,7 +4316,7 @@ mod tests_armes {
         let uid = m.pays[&pid].user_id;
         let j = Joueur { user_id: uid, nom: "Test", admin: false, triche: false };
         let cap = m.pays[&pid].capitale;
-        let case = m.voisins(cap).into_iter().find(|&v| m.cases[v].proprio == Some(pid) && m.cases[v].bat.is_none()).unwrap();
+        let case = m.voisins(cap).into_iter().find(|&v| m.cases[v].proprio == Some(pid) && m.cases[v].bat.is_none() && m.cases[v].terrain != T_MONTAGNE).unwrap();
         m.pays.get_mut(&pid).unwrap().res = [1.0e6; NB_RES];
         let cmd = json!({ "action": "construire", "case": case, "bat": "centrale_fusion" });
         assert!(commande(&mut m, &j, &cmd, &regles).is_err(), "sans reacteur : refuse");

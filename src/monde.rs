@@ -141,6 +141,9 @@ pub struct Pays {
     pub techs: Vec<String>,
     pub recherche: Option<String>,
     pub recherche_prog: f64,
+    /// Debut (horodatage unix) de la recherche en cours.
+    #[serde(default)]
+    pub recherche_debut: i64,
     pub file_recherche: Vec<String>,
     pub chantiers: Vec<Chantier>,
     pub productions: Vec<Production>,

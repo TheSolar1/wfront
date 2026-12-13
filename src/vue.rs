@@ -194,6 +194,8 @@ pub fn init(m: &Monde, nom: &str, admin: bool, vitesse: f64, vex_url: &str) -> S
             "batiments": BATIMENTS,
             "unites": UNITES,
             "techs": TECHS,
+            "tech_finale": jeu::TECH_FINALE,
+            "duree_finale": jeu::DUREE_FINALE,
             "ameliorations": AMELIORATIONS,
             "branches": BRANCHES.iter().map(|(id, nom, icone, couleur)| json!({"id": id, "nom": nom, "icone": icone, "couleur": couleur})).collect::<Vec<_>>(),
             "specialisations": SPECIALISATIONS,
