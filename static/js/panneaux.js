@@ -793,7 +793,9 @@ export function corpsRecherche(S, branche, compact = false) {
     ${actuelle ? `<div class="wf-rech-actuelle">
         <span class="wf-bat-ic">${ico(iconeRecherche(S, actuelle))}</span>
         <div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(nomTech(S, actuelle))}</div>
-        <div class="wf-ligne-sous">${fmt(m.recherche_prog)} / ${fmt(coutActuel)} pts · ${rythme > 0 ? duree(Math.max(0, coutActuel - m.recherche_prog) / rythme * 60) : '∞'}</div>
+        <div class="wf-ligne-sous">${fmt(m.recherche_prog)} / ${fmt(coutActuel)} pts · ${actuelle === S.defs.tech_finale
+          ? `projet final : encore ${duree(Math.max((m.recherche_debut || 0) + S.defs.duree_finale - Date.now() / 1000, rythme > 0 ? Math.max(0, coutActuel - m.recherche_prog) / rythme * 60 : 0))} au moins`
+          : rythme > 0 ? duree(Math.max(0, coutActuel - m.recherche_prog) / rythme * 60) : '∞'}</div>
         ${barre(m.recherche_prog / coutActuel)}</div>
         <button class="wf-btn-ic danger" data-act="annuler_recherche" data-tech="${actuelle}" title="Suspendre (points conservés)">${ico('pause')}</button>
       </div>` : `<div class="wf-info">${ico('flask')} Aucune recherche en cours : les points s'accumulent en réserve (${fmt(m.recherche_stock)} pts).</div>`}
@@ -802,7 +804,8 @@ export function corpsRecherche(S, branche, compact = false) {
   </div>
   <div class="wf-onglets">${S.defs.branches.map(b => `<button class="${b.id === branche ? 'actif' : ''}" style="--bc:${b.couleur}" data-act="branche" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>`;
   const connue = id => m.techs.includes(id) || actuelle === id || enFile(id);
-  const verrouillee = t => !m.techs.includes(t.id) && t.prereq.some(q => !connue(q));
+  const finale = S.defs.tech_finale;
+  const verrouillee = t => !m.techs.includes(t.id) && (t.id === finale ? S.defs.techs.some(x => x.id !== finale && !m.techs.includes(x.id)) : t.prereq.some(q => !connue(q)));
   const cartesTech = techs.map(t => {
     const acquise = m.techs.includes(t.id);
     const st = acquise ? 'acquise' : verrouillee(t) ? 'verrou' : etat(t.id);
@@ -881,7 +884,8 @@ function arbreTechs(S, techs, couleur, { etat, verrouillee, actuelle }) {
     const acquise = m.techs.includes(t.id);
     const st = acquise ? 'acquise' : verrouillee(t) ? 'verrou' : etat(t.id);
     const ailleurs = t.prereq.filter(q => !ici.has(q)).map(q => S.defs.techs.find(x => x.id === q)).filter(Boolean);
-    const manque = t.prereq.filter(q => !m.techs.includes(q)).map(q => S.defs.techs.find(x => x.id === q)?.nom).filter(Boolean);
+    const reste = t.id === S.defs.tech_finale ? S.defs.techs.filter(x => x.id !== t.id && !m.techs.includes(x.id)).length : 0;
+    const manque = reste ? [`tout l'arbre (${reste} restantes)`] : t.prereq.filter(q => !m.techs.includes(q)).map(q => S.defs.techs.find(x => x.id === q)?.nom).filter(Boolean);
     const sous = acquise ? `${ico('circle-check')} Acquise` : st === 'encours' ? `${fmt(m.recherche_prog)} / ${fmt(t.cout)} pts`
       : st === 'file' ? 'En file d\'attente' : st === 'verrou' ? `${ico('lock')} ${esc(manque.join(', '))}` : `${ico('flask')} ${fmt(t.cout)} pts`;
     return `<div class="wf-noeud ${st}" style="left:${X(p)}px;top:${Y(p)}px;width:${W0}px;height:${H0}px" ${st === 'dispo' ? `data-act="rechercher" data-tech="${t.id}"` : ''}
@@ -1317,6 +1321,7 @@ function panneauAide(S) {
   <h3>${ico('jet-fighter')} Aviation, marine et missiles</h3>
   <p>Les <b>avions</b> partent en <b>raid</b> depuis votre base aérienne la plus proche (clic sur une case ennemie, « Frappes ») ; batteries sol-air et chasseurs ennemis les abattent. Les <b>navires</b> allongent la portée des débarquements. Les <b>missiles</b> partent d'un silo à portée, ou d'un <b>bombardier</b> qui les emporte depuis une base aérienne ; les batteries sol-air peuvent les intercepter.</p>
   <h3>${ico('radiation')} Le nucléaire</h3>
+  <p><b>Le projet final.</b> L'arme nucléaire et les armes ultimes (antimatière, trou noir, point zéro) demandent la technologie « Dissuasion nucléaire », qui n'est accessible qu'une fois <b>tout l'arbre de recherche terminé</b>, puis demande au moins <b>14 jours</b> de recherche : des semaines de jeu.</p>
   <p>Un missile nucléaire rase tout dans un rayon d'une case (bâtiments détruits, zone irradiée 30 min) et frappe encore fort jusqu'à deux cases (moitié des dégâts, bâtiments −2 niveaux, 15 min d'irradiation). Chaque nation touchée perd la moitié de sa population, et le lanceur perd 200 d'influence. Seul le <b>bouclier antimissile</b> peut l'intercepter. Toute la planète est prévenue au lancement.</p>
   <p><b>Comment tirer :</b> 1. recherchez « Missiles de croisière » et « Dissuasion nucléaire » (branche militaire) ; 2. construisez un <b>silo à missiles</b> ; 3. cliquez sur le silo et produisez un missile (le nucléaire demande de l'uranium enrichi) ; 4. déclarez la guerre à la cible (Diplomatie) ; 5. cliquez sur une case du pays visé, « Frappes », puis choisissez le missile et confirmez.</p>
   <h3>${ico('face-smile')} Opinion publique et régime</h3>
@@ -1798,8 +1803,11 @@ function ongletCommander(S) {
     else if (ARMES_SPECIALES.includes(p.id)) ajouter('armes', 'Armes spéciales', 'radiation', p);
     else if (p.effet) { const [nom, ic] = NOMS_EFFETS[p.effet.type] || [p.effet.type, 'star']; ajouter('e:' + p.effet.type, 'Bonus : ' + nom.toLowerCase(), ic, p); }
   }
+  const ULTIMES = ['ogive_nucleaire', 'ogive_h', 'bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero'];
+  const finale = S.moi?.techs?.includes(S.defs.tech_finale);
   const carte = p => {
-    const verrou = p.niveau > fabMax;
+    const ultime = ULTIMES.includes(p.id) && !finale;
+    const verrou = p.niveau > fabMax || ultime;
     const besoin = besoinMinerai(S, p.id, p.sortie || 1);
     const assez = Object.entries(besoin).every(([mi, q]) => possede(S, mi) >= q);
     const lignes = Object.entries(besoin).map(([mi, q]) => {
@@ -1812,7 +1820,8 @@ function ongletCommander(S) {
       ${p.effet ? `<div class="wf-effet">${ico('star')} ${esc(p.effet.texte)}</div>` : ''}
       ${debloque(S, p.id).length ? `<div class="wf-effet">${ico('unlock')} Débloque : ${esc(debloque(S, p.id).join(', '))}</div>` : ''}
       <div class="wf-cmd-besoin" title="Minerais pour toute la chaîne (raffinage compris)">${lignes || '<span>—</span>'}</div>
-      <div class="wf-cmd-pied">${verrou ? `<small>${ico('lock')} Complexe industriel niveau ${p.niveau} requis</small>`
+      <div class="wf-cmd-pied">${ultime ? `<small>${ico('lock')} Technologie finale « Dissuasion nucléaire » requise (tout l'arbre)</small>`
+        : verrou ? `<small>${ico('lock')} Complexe industriel niveau ${p.niveau} requis</small>`
         : [1, 5, 10].map(q => `<button class="wf-btn petit ${q === 1 ? '' : 'secondaire'}" data-act="commander" data-objet="${p.id}" data-q="${q}" ${complexe && (q > 1 || assez) ? '' : 'disabled'}>${q === 1 ? ico('gears') + ' Fabriquer' : '× ' + q}</button>`).join('')}</div>
     </div>`;
   };

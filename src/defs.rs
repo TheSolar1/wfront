@@ -474,7 +474,7 @@ pub const TECHS: &[TechDef] = &[
     TechDef { id: "mil_balistique", nom: "Missiles balistiques", branche: "militaire", icone: "rocket", rang: 6,
         desc: "Débloque le missile balistique à longue portée.", cout: 1200.0, prereq: &["mil_missiles"] },
     TechDef { id: "mil_nucleaire", nom: "Dissuasion nucléaire", branche: "militaire", icone: "radiation", rang: 7,
-        desc: "Débloque le missile nucléaire. Son emploi ruine votre réputation.", cout: 2500.0, prereq: &["mil_balistique", "ind_nucleaire_civil"] },
+        desc: "Le projet final : débloque l'arme nucléaire et les armes ultimes (antimatière, trou noir, point zéro). Exige TOUTES les autres technologies, puis au moins 14 jours de recherche. Son emploi ruine votre réputation.", cout: 60000.0, prereq: &["mil_balistique", "ind_nucleaire_civil"] },
 
     // ── Economie ──
     TechDef { id: "eco_commerce", nom: "Commerce international", branche: "economie", icone: "scale-balanced", rang: 2,
