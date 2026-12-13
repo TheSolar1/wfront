@@ -1700,7 +1700,7 @@ fn arme_speciale(m: &mut Monde, pid: u32, cmd: &Value, regles: &Regles) -> Resul
     let mid = m.nouvel_id();
     m.missiles.insert(mid, MissileVol {
         id: mid, proprio: pid, genre: objet.clone(), depart, cible, progres: 0.0, duree,
-        matiere: 0.0, explosifs: 0.0, fissile: String::new(),
+        matiere: 0.0, explosifs: 0.0, fissile: String::new(), ogive: String::new(),
     });
     let nom = m.nom_pays(pid);
     let quoi = fab::nom_objet(&objet);
@@ -2027,6 +2027,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     // ── Troupes et offensives (facon OpenFront) ──
     front::reserves(m, &bl, dt);
     crate::entrainement::evoluer(m, &bl, dt);
+    crate::missiles::evoluer(m);
     crate::bataille::repartir(m, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
@@ -2482,14 +2483,28 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
         let mv = m.missiles.remove(&id).unwrap();
         let pid = mv.proprio;
         let cible = mv.cible;
-        let nucleaire = mv.genre == "missile_nucleaire";
+        let nucleaire = mv.genre == "missile_nucleaire" || mv.ogive == "nucleaire";
         let defenseur = m.cases[cible].proprio;
         if mv.genre == "bombe_trou_noir" || mv.genre == "bombe_antimatiere" || mv.genre == "generateur_point_zero" {
             frappe_speciale(m, pid, &mv.genre, cible);
             continue;
         }
 
-        // Interception par les batteries du defenseur et de son bloc
+        let nom_att = m.nom_pays(pid);
+        let nom_u = unite(&mv.genre).map(|u| u.nom).unwrap_or("Missile");
+        // Intercepteurs en stock du defenseur (Patriot, S-400, THAAD...).
+        if let Some(d) = defenseur {
+            if let Some(par) = crate::missiles::intercepter(m, d, &mv.genre, cible, rng) {
+                m.effets.push(Effet { genre: "interception".into(), case: cible, rayon: 0 });
+                m.evenement(Some(pid), "alerte", format!("{} abattu par un {} adverse.", nom_u, par), Some(cible));
+                m.evenement(Some(d), "victoire", format!("{} de {} abattu par votre {} !", nom_u, nom_att, par), Some(cible));
+                if nucleaire {
+                    m.evenement(None, "nucleaire", format!("Un missile nucléaire de {} a été intercepté en vol.", nom_att), Some(cible));
+                }
+                continue;
+            }
+        }
+        // Puis les anciennes defenses : batteries sol-air du defenseur et de son bloc.
         let mut niveaux = 0.0;
         let mut bouclier = false;
         if let Some(d) = defenseur {
@@ -2513,9 +2528,8 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
             (0.08 * niveaux * if bouclier { 1.5 } else { 1.0 }).min(0.75)
         };
         // Radars et boucliers fabriques par le defenseur.
-        let chance = (chance + defenseur.and_then(|d| m.pays.get(&d)).map(|p| fab::effet(&p.stock, "interception")).unwrap_or(0.0)).min(0.9);
-        let nom_att = m.nom_pays(pid);
-        let nom_u = unite(&mv.genre).map(|u| u.nom).unwrap_or("Missile");
+        let chance = (chance + defenseur.and_then(|d| m.pays.get(&d)).map(|p| fab::effet(&p.stock, "interception")).unwrap_or(0.0)).min(0.9)
+            * crate::missiles::facteur_ancienne_defense(&mv.genre);
         if rng.gen::<f64>() < chance {
             m.effets.push(Effet { genre: "interception".into(), case: cible, rayon: 0 });
             m.evenement(Some(pid), "alerte", format!("{} intercepté par la défense adverse.", nom_u), Some(cible));
@@ -2597,9 +2611,36 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
                 Some(cible),
             );
         } else {
-            let (rayon, niv, dmg_voisins) = if mv.genre == "missile_balistique" { (m.portee(1.0), 2, 0.3) } else { (m.portee(0.34), 1, 0.0) };
+            // Classe du missile et ogive choisie (missiles.rs).
+            let md = crate::missiles::def(&mv.genre);
+            let lourd = md.map(|x| x.rayon >= 1.0).unwrap_or(false);
+            let (mut rayon, mut niv) = (m.portee(md.map(|x| x.rayon).unwrap_or(0.34)), md.map(|x| x.degats_bat).unwrap_or(1));
+            let mut dmg_voisins = if lourd { 0.3 } else { 0.15 };
+            // (troupes sur la case visee, habitants de la case, autour)
+            let (mut k_troupes, mut letal, mut letal_autour) = (1.0, 0.25, 0.08);
+            let mut chance_lanceurs = 0.6;
+            match mv.ogive.as_str() {
+                "sous_munitions" => {
+                    rayon += m.portee(0.67).max(1);
+                    dmg_voisins = 0.7;
+                    niv = niv.saturating_sub(1);
+                    letal_autour = 0.12;
+                    chance_lanceurs = 0.8;
+                }
+                "penetrante" => {
+                    niv += 2;
+                    k_troupes = 0.6;
+                    letal = 0.15;
+                    chance_lanceurs = 1.0;
+                }
+                "thermobarique" => {
+                    k_troupes = 1.8;
+                    letal = 0.45;
+                }
+                _ => {}
+            }
             for v in m.rayon(cible, rayon) {
-                let facteur = if v == cible { 1.0 } else { dmg_voisins };
+                let facteur = if v == cible { k_troupes } else { dmg_voisins };
                 let victimes: Vec<u32> = m
                     .armees
                     .values()
@@ -2611,13 +2652,27 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
                     p.stats.unites_detruites += pu;
                 }
             }
-            if m.cases[cible].proprio.map(|o| o != pid).unwrap_or(false) {
+            if niv > 0 && m.cases[cible].proprio.map(|o| o != pid).unwrap_or(false) {
                 reduire_batiment(m, cible, niv);
             }
             // Soldats et habitants tues autour de l'impact.
-            let zone: Vec<(usize, f64)> = m.rayon(cible, rayon).into_iter().map(|v| (v, if v == cible { 0.25 } else { 0.08 })).collect();
-            pertes_frappe(m, &zone);
-            m.effets.push(Effet { genre: if mv.genre == "missile_balistique" { "balistique" } else { "explosion" }.into(), case: cible, rayon: rayon as u32 });
+            let zone: Vec<(usize, f64)> = m.rayon(cible, rayon).into_iter().map(|v| (v, if v == cible { letal } else { letal_autour })).collect();
+            let morts = pertes_frappe(m, &zone);
+            if let Some(d) = defenseur {
+                if let Some(p) = m.pays.get_mut(&d) {
+                    p.deuil += morts * 1000.0;
+                }
+            }
+            let cases_zone: Vec<usize> = zone.iter().map(|z| z.0).collect();
+            crate::missiles::frapper_lanceurs(m, &cases_zone, chance_lanceurs, rng);
+            // Missile antinavire sur une cote : un navire ennemi coule.
+            if let Some(d) = defenseur {
+                if let Some(navire) = crate::missiles::couler(m, pid, d, &mv.genre, cible, rng) {
+                    m.evenement(Some(pid), "victoire", format!("{} : un navire ennemi ({}) coulé !", nom_u, navire.to_lowercase()), Some(cible));
+                    m.evenement(Some(d), "alerte", format!("Votre {} a été coulé par un {} de {}.", navire.to_lowercase(), nom_u, nom_att), Some(cible));
+                }
+            }
+            m.effets.push(Effet { genre: if lourd { "balistique" } else { "explosion" }.into(), case: cible, rayon: rayon as u32 });
             m.evenement(Some(pid), "militaire", format!("{} : impact confirmé.", nom_u), Some(cible));
             if let Some(d) = defenseur {
                 if d != pid {
@@ -3421,37 +3476,39 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 return Err("Cible invalide.".into());
             }
             let ud = unite(&genre).filter(|u| u.domaine == DOM_MISSILE).ok_or("Missile inconnu.")?;
+            let md = crate::missiles::def(&genre).ok_or("Missile inconnu.")?;
+            if md.classe == "intercepteur" {
+                return Err(format!("{} est un intercepteur : il part tout seul quand un missile ennemi vise une zone qu'il couvre.", ud.nom));
+            }
             if m.pays[&pid].materiel.get(&genre).copied().unwrap_or(0) == 0 {
-                return Err(format!("Aucun {} en stock : produisez-en au silo ou achetez-en au marché.", ud.nom.to_lowercase()));
+                return Err(format!("Aucun {} en stock : produisez-en ou achetez-en au marché.", ud.nom));
             }
             let ok = m.cases[cible].proprio.map(|o| hostile(m, pid, o)).unwrap_or(false);
             if !ok {
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
-            // Depart : un silo a portee, sinon un bombardier qui emporte le
-            // missile depuis une base aerienne (dans son rayon d'action).
+            // Ogive choisie (le missile nucleaire n'emporte que du nucleaire).
+            let ogive = if genre == "missile_nucleaire" { "nucleaire" } else { match s(cmd, "ogive") { "" => "conventionnelle", o => o } };
+            let og = crate::missiles::OGIVES.iter().find(|x| x.0 == ogive).ok_or("Ogive inconnue.")?;
+            if ogive == "nucleaire" && !md.nucleaire {
+                return Err(format!("{} ne peut pas porter d'ogive nucléaire.", ud.nom));
+            }
+            let nucleaire = ogive == "nucleaire";
+            // Depart : le lanceur le plus proche a portee (silo, lanceur mobile,
+            // navire, sous-marin, avion, batterie cotiere).
+            let (depart, d, lanceur) = crate::missiles::depart(m, pid, &genre, cible)?;
+            let supplement = (ud.cout[CR] * og.2).ceil();
+            if supplement > 0.0 && m.pays[&pid].res[CR] < supplement {
+                return Err(format!("Ogive {} : il faut {} crédits.", og.1.to_lowercase(), supplement));
+            }
             let e = m.echelle();
-            let silo = crate::armee::base_proche(m, pid, "silo", cible).filter(|&(_, d)| d as f64 <= ud.portee * e);
-            let bombardier = m.pays[&pid].materiel.get("bombardier").copied().unwrap_or(0) > 0;
-            let rayon_b = unite("bombardier").map(|u| u.portee).unwrap_or(0.0) * e;
-            let base_air = crate::armee::base_proche(m, pid, "aeroport", cible).filter(|&(_, d)| bombardier && d as f64 <= rayon_b + ud.portee * e);
-            let (depart, d) = match (silo, base_air) {
-                (Some(x), _) => (x.0, x.1 as f64),
-                (None, Some(x)) => (x.0, x.1 as f64),
-                (None, None) => {
-                    return Err(format!(
-                        "Hors de portée : il faut un silo à moins de {} cases, ou un bombardier et une base aérienne à moins de {} cases.",
-                        (ud.portee * e).round(), (ud.portee * e + rayon_b).round()
-                    ))
-                }
-            };
             // Arme nucleaire : soit de la matiere fissile brute (uranium enrichi
             // ou plutonium) + des explosifs de mise a feu, soit des ogives
             // fabriquees (ogive nucleaire, bombe H) qui contiennent deja tout.
-            if genre == "missile_nucleaire" && !m.pays[&pid].a(TECH_FINALE) {
+            if nucleaire && !m.pays[&pid].a(TECH_FINALE) {
                 return Err("L'arme nucléaire exige la technologie finale « Dissuasion nucléaire » (tout l'arbre de recherche).".into());
             }
-            let (matiere, explosifs, fissile) = if genre == "missile_nucleaire" && matches!(s(cmd, "fissile"), "ogive" | "ogive_h") {
+            let (matiere, explosifs, fissile) = if nucleaire && matches!(s(cmd, "fissile"), "ogive" | "ogive_h") {
                 let objet = if s(cmd, "fissile") == "ogive_h" { "ogive_h" } else { "ogive_nucleaire" };
                 let n = cmd.get("matiere").and_then(|v| v.as_f64()).unwrap_or(1.0).floor();
                 if !(1.0..=100_000.0).contains(&n) {
@@ -3463,7 +3520,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 }
                 fab::ajouter(&mut m.pays.get_mut(&pid).unwrap().stock, objet, -n);
                 (n, 0.0, s(cmd, "fissile").to_string())
-            } else if genre == "missile_nucleaire" {
+            } else if nucleaire {
                 let kg = cmd.get("matiere").and_then(|v| v.as_f64()).unwrap_or(20.0);
                 if !(5.0..=1_000_000.0).contains(&kg) {
                     return Err("Matière fissile : au moins 5 kg.".into());
@@ -3494,20 +3551,29 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 (0.0, 0.0, String::new())
             };
             crate::armee::retirer(m.pays.get_mut(&pid).unwrap(), &genre, 1);
+            m.pays.get_mut(&pid).unwrap().res[CR] -= supplement;
             let duree = (d.max(1.0) / (ud.vitesse * e) * 60.0).max(5.0);
             let mid = m.nouvel_id();
-            m.missiles.insert(mid, MissileVol { id: mid, proprio: pid, genre: genre.clone(), depart, cible, progres: 0.0, duree, matiere, explosifs, fissile });
+            m.missiles.insert(mid, MissileVol { id: mid, proprio: pid, genre: genre.clone(), depart, cible, progres: 0.0, duree, matiere, explosifs, fissile, ogive: ogive.to_string() });
             if let Some(p) = m.pays.get_mut(&pid) {
                 p.stats.missiles_lances += 1;
             }
             let nom = m.nom_pays(pid);
-            if genre == "missile_nucleaire" {
+            if nucleaire {
                 m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : lancement nucléaire détecté depuis {} !", nom), Some(cible));
             }
             if let Some(o) = m.cases[cible].proprio {
                 m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
             }
-            Ok(format!("{} lancé, impact dans {} s.", ud.nom, (duree / regles.vitesse).round()))
+            Ok(format!("{} lancé depuis {} (ogive {}), impact dans {} s.", ud.nom, crate::missiles::nom_lanceur(lanceur), og.1.to_lowercase(), (duree / regles.vitesse).round()))
+        }
+        "deployer" => {
+            let c = u(cmd, "case").ok_or("Case manquante.")? as usize;
+            crate::missiles::deployer(m, pid, s(cmd, "lanceur"), c)
+        }
+        "replier" => {
+            let id = u(cmd, "id").ok_or("Lanceur manquant.")? as u32;
+            crate::missiles::replier(m, pid, id)
         }
 
         // ── Diplomatie ──
@@ -4052,6 +4118,7 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         entrainement: 0,
         qualifs: BTreeMap::new(),
         qualif_formation: vec![],
+        lanceurs: vec![],
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),

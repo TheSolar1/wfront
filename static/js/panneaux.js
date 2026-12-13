@@ -61,6 +61,18 @@ function nomTech(S, t) {
 }
 function batDef(S, id) { return S.defs.batiments.find(b => b.id === id); }
 function uniDef(S, id) { return S.defs.unites.find(u => u.id === id); }
+function misDef(S, id) { return (S.defs.missiles || []).find(x => x.id === id); }
+const CLASSES_MISSILES = [
+  ['tactique', 'Tactiques', 'Courte portée, tirés par lanceurs mobiles.'],
+  ['croisiere', 'Croisière', 'Précis, volent bas : la proie des batteries sol-air.'],
+  ['antinavire', 'Antinavires', 'Frappent une côte ennemie et coulent ses navires.'],
+  ['balistique', 'Balistiques', 'Lourds et rapides, durs à intercepter.'],
+  ['icbm', 'Intercontinentaux', 'Portée illimitée : silos, lanceurs stratégiques, sous-marins.'],
+  ['hypersonique', 'Hypersoniques', 'Presque impossibles à intercepter.'],
+  ['intercepteur', 'Intercepteurs (défense)', 'Partent seuls quand un missile ennemi vise une zone couverte.'],
+];
+const NOMS_LANCEURS = { silo: 'silo', cotiere: 'batterie côtière', navire: 'navire', sous_marin: 'sous-marin', avion: 'avion', bombardier: 'bombardier', defense_aa: 'batterie sol-air', site_antimissile: 'site antimissile', himars: 'HIMARS', tel_iskander: 'lanceur Iskander', tel_strategique: 'lanceur stratégique', lanceur_sol_air: 'lanceur sol-air' };
+const nomsLanceurs = md => md.lanceurs.map(l => NOMS_LANCEURS[l] || l).join(', ');
 
 function composition(S, unites) {
   return Object.entries(unites || {}).map(([t, n]) => {
@@ -623,6 +635,47 @@ export function fenetreBataille(S) {
     </div>`;
 }
 
+// Arsenal : missiles par classe, intercepteurs, lanceurs mobiles (missiles.rs).
+function blocMissiles(S, missiles) {
+  const m = S.moi;
+  const stock = id => (m.materiel || {})[id] || 0;
+  const total = missiles.filter(x => misDef(S, x.u.id)?.classe !== 'intercepteur').reduce((a, x) => a + x.n, 0);
+  const inter = missiles.filter(x => misDef(S, x.u.id)?.classe === 'intercepteur').reduce((a, x) => a + x.n, 0);
+  const classes = CLASSES_MISSILES.map(([c, nom, aide]) => {
+    const liste = (S.defs.missiles || []).filter(d => d.classe === c).map(d => ({ d, u: uniDef(S, d.id) })).filter(x => x.u);
+    const lignes = liste.map(({ d, u }) => {
+      const n = stock(u.id);
+      const verrou = u.tech && !aTech(S, u.tech);
+      const b = batDef(S, u.batiment);
+      return `<div class="wf-mis ${n ? 'possede' : ''} ${verrou ? 'verrou' : ''}" title="${esc(u.desc)}">
+        <span class="wf-mis-nom">${ico(verrou ? 'lock' : u.icone)} ${esc(u.nom)}</span>
+        <b>${n ? '× ' + fmt(n) : '–'}</b>
+        <small>${c === 'intercepteur' ? `protège ${u.portee > 900 ? 'tout le pays' : u.portee + ' cases'}` : `portée ${u.portee > 900 ? '∞' : u.portee}`} · ${esc(nomsLanceurs(d))}${d.nucleaire ? ' · nucléaire possible' : ''}</small>
+        <small>${verrou ? 'Technologie : ' + esc(nomTech(S, u.tech)) : `${cout(S, coutUnite(u, 1, m.mods, m.spe))} · ${esc(b?.nom || u.batiment)}`}</small>
+      </div>`;
+    }).join('');
+    return `<div class="wf-mis-classe"><h4>${esc(nom)} <small>${esc(aide)}</small></h4>${lignes}</div>`;
+  }).join('');
+  // Lanceurs mobiles : en reserve et deployes.
+  const mobiles = (S.defs.mobiles || []).map(([id, delai]) => ({ u: uniDef(S, id), n: stock(id), delai })).filter(x => x.u);
+  const deployes = m.lanceurs || [];
+  return `${titre('Missiles', 'rocket', `<small>${fmt(total)} missiles · ${fmt(inter)} intercepteurs</small>`)}
+  <p class="wf-aide">Chaque missile a ses lanceurs, comme dans la réalité : silo, batterie côtière, navire ou sous-marin (depuis un chantier naval), avion (depuis une base aérienne) ou lanceur mobile à déployer. Pour tirer : cliquez sur une case ennemie, « Frappes », puis choisissez l'ogive. Le lanceur à portée le plus proche tire.</p>
+  <div class="wf-mis-liste">${classes}</div>
+  ${titre('Lanceurs mobiles', 'truck-moving', `<small>${deployes.length} déployé${deployes.length > 1 ? 's' : ''}</small>`)}
+  <p class="wf-aide">Produits à l'usine de blindés. Cliquez sur une de vos cases › « Déployer un lanceur » : il faut quelques minutes d'installation avant de pouvoir tirer. Une case perdue ou frappée détruit le lanceur.</p>
+  <div class="wf-liste">${mobiles.map(x => `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(x.u.icone)}</span><div class="wf-ligne-corps">
+      <div class="wf-ligne-titre">${esc(x.u.nom)} <b>× ${fmt(x.n)}</b> <small>en réserve</small></div>
+      <div class="wf-ligne-sous">${esc(x.u.desc)}</div></div></div>`).join('')}
+    ${deployes.map(l => {
+      const u = uniDef(S, l.genre);
+      const reste = Math.max(0, l.pret - (S.temps || 0)) / (S.vitesse || 1);
+      return `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(reste > 0 ? 'screwdriver-wrench' : 'crosshairs')}</span><div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${esc(u?.nom || l.genre)} · ${reste > 0 ? `installation (${duree(reste)})` : 'prêt à tirer'}</div>
+        <div class="wf-ligne-sous"><button class="wf-lien" data-act="voir" data-case="${l.case}">Voir sur la carte</button> · <button class="wf-lien" data-act="replier" data-id="${l.id}">Replier</button></div></div></div>`;
+    }).join('')}</div>`;
+}
+
 // Niveau des soldats, entrainement et unites specialisees (entrainement.rs).
 function blocEntrainement(S) {
   const m = S.moi;
@@ -762,12 +815,10 @@ function panneauArmee(S) {
   ${(b.equipe ?? 1) < 1 ? `<div class="wf-avert">${ico('triangle-exclamation')} Pas assez de soldats pour tout votre matériel : recrutez (Population) ou il reste au hangar.</div>` : ''}
 
   ${titre('Matériel', 'truck-monster', `<small>${fmt(materiel.reduce((a, x) => a + x.n, 0))}</small>`)}
-  <div class="wf-liste">${materiel.filter(x => x.u.domaine !== 'missile').map(ligneMat).join('') || vide('Aucun matériel. Produisez-en dans vos bâtiments militaires (ci-dessous) ou achetez-en au marché.', 'truck-monster')}</div>
+  <div class="wf-liste">${materiel.filter(x => x.u.domaine !== 'missile' && x.u.domaine !== 'lanceur').map(ligneMat).join('') || vide('Aucun matériel. Produisez-en dans vos bâtiments militaires (ci-dessous) ou achetez-en au marché.', 'truck-monster')}</div>
   <p class="wf-note">${ico('jet-fighter')} <b>${avions} avion${avions > 1 ? 's' : ''}</b> : raids aériens depuis une base aérienne (clic sur une case d'un pays en guerre avec vous, « Frappes »). ${ico('ship')} <b>${navires} navire${navires > 1 ? 's' : ''}</b> : +${Math.min(30, navires * 2)} cases de portée pour les débarquements.</p>
 
-  ${titre('Missiles et bombes', 'rocket', `<small>${fmt(missiles.reduce((a, x) => a + x.n, 0))}</small>`)}
-  <div class="wf-liste">${missiles.map(ligneMat).join('') || vide('Aucun missile. Produisez-en au silo ou achetez-en au marché.', 'rocket')}</div>
-  <p class="wf-note">${ico('circle-info')} Un missile part d'un <b>silo</b> à portée, ou d'un <b>bombardier</b> qui l'emporte depuis une base aérienne (rayon du bombardier + portée du missile). Pour tirer : cliquez sur une case d'un pays en guerre avec vous, puis « Frappes ».</p>
+  ${blocMissiles(S, missiles)}
 
   ${blocEntrainement(S)}
 
@@ -1361,7 +1412,10 @@ function panneauAide(S) {
   <h3>${ico('explosion')} Batailles</h3>
   <p>Attaquer une nation ouvre une <b>bataille</b> : chaque camp y engage des soldats, les pertes tombent chaque seconde selon la force des deux camps (soldats, matériel, produits), et le front avance ou recule case par case. Celui qui <b>tient</b> ses positions profite du terrain et des forts ; celui qui <b>attaque</b> (ou contre-attaque) fait bouger le front. Quand on vous attaque, une part de votre réserve (50 % par défaut, réglable dans Armée) part défendre <b>automatiquement</b>, même hors ligne. En ligne, la fenêtre de bataille s'ouvre : envoyez ou retirez des soldats, engagez votre matériel, changez de posture, choisissez un front prioritaire. Les révoltes sont aussi matées automatiquement si vous ne faites rien.</p>
   <h3>${ico('jet-fighter')} Aviation, marine et missiles</h3>
-  <p>Les <b>avions</b> partent en <b>raid</b> depuis votre base aérienne la plus proche (clic sur une case ennemie, « Frappes ») ; batteries sol-air et chasseurs ennemis les abattent. Les <b>navires</b> allongent la portée des débarquements. Les <b>missiles</b> partent d'un silo à portée, ou d'un <b>bombardier</b> qui les emporte depuis une base aérienne ; les batteries sol-air peuvent les intercepter.</p>
+  <p>Les <b>avions</b> partent en <b>raid</b> depuis votre base aérienne la plus proche (clic sur une case ennemie, « Frappes ») ; batteries sol-air et chasseurs ennemis les abattent. Les <b>navires</b> allongent la portée des débarquements.</p>
+  <h3>${ico('rocket')} Missiles et lanceurs</h3>
+  <p>Plus de vingt missiles réels, chacun avec son prix, sa portée et ses lanceurs : <b>tactiques</b> (GMLRS, ATACMS, Iskander-M), de <b>croisière</b> (Tomahawk, SCALP-EG, Kalibr, Kh-101), <b>antinavires</b> (Exocet, Harpoon, Oniks, BrahMos : ils coulent les navires ennemis près des côtes), <b>balistiques</b> (DF-21, DF-26), <b>intercontinentaux</b> (Minuteman III, RS-24 Yars, Trident II, M51) et <b>hypersoniques</b> (Kinjal, Zircon, DF-17, Avangard). Ils partent d'un <b>silo</b>, d'une <b>batterie côtière</b>, d'un <b>navire</b> ou d'un <b>sous-marin</b> (depuis un chantier naval), d'un <b>avion</b> (depuis une base aérienne) ou d'un <b>lanceur mobile</b> (HIMARS, Iskander, TEL stratégique) qu'il faut déployer sur une de vos cases : quelques minutes d'installation, et il est détruit si sa case tombe ou est frappée. Au tir, choisissez l'<b>ogive</b> : conventionnelle, sous-munitions (zone large, contre les troupes), pénétrante (bâtiments, silos, lanceurs), thermobarique (troupes et population), ou nucléaire.</p>
+  <p>Pour vous défendre, produisez des <b>intercepteurs</b> : Tamir (Dôme de fer), Patriot PAC-3, Aster 30 et S-400 dans vos batteries sol-air, THAAD et GBI dans un site antimissile, SM-3 sur vos navires. Ils partent seuls quand un missile vise une zone qu'ils couvrent, avec deux tirs au plus par missile. Chacun est bon contre certaines classes : rien n'arrête vraiment un hypersonique.</p>
   <h3>${ico('radiation')} Le nucléaire</h3>
   <p><b>Le projet final.</b> L'arme nucléaire et les armes ultimes (antimatière, trou noir, point zéro) demandent la technologie « Dissuasion nucléaire », qui n'est accessible qu'une fois <b>tout l'arbre de recherche terminé</b>, puis demande au moins <b>14 jours</b> de recherche : des semaines de jeu.</p>
   <p>Un missile nucléaire rase tout dans un rayon d'une case (bâtiments détruits, zone irradiée 30 min) et frappe encore fort jusqu'à deux cases (moitié des dégâts, bâtiments −2 niveaux, 15 min d'irradiation). Chaque nation touchée perd la moitié de sa population, et le lanceur perd 200 d'influence. Seul le <b>bouclier antimissile</b> peut l'intercepter. Toute la planète est prévenue au lancement.</p>
@@ -2195,6 +2249,21 @@ function coutTexte(S, c) {
   return c.map((v, k) => v ? `${fmt(v)} ${S.defs.ressources[k].nom.toLowerCase()}` : '').filter(Boolean).join(' · ');
 }
 
+// Deployer un lanceur mobile sur sa case, ou replier ceux qui y sont.
+function menuLanceurs(S, i) {
+  const m = S.moi;
+  const out = [];
+  const dispo = (S.defs.mobiles || []).filter(([id]) => ((m.materiel || {})[id] || 0) > 0);
+  if (dispo.length) out.push({ ico: 'truck-moving', label: 'Déployer un lanceur', sous: dispo.map(([id, delai]) => {
+    const u = uniDef(S, id);
+    return { ico: u.icone, label: u.nom, info: `${m.materiel[id]} en réserve · ${Math.round(delai / 60)} min d'installation`, act: 'deployer', data: { lanceur: id, case: i } };
+  }) });
+  for (const l of (m.lanceurs || []).filter(l => l.case === i)) {
+    out.push({ ico: 'truck-moving', label: `Replier : ${uniDef(S, l.genre)?.nom || l.genre}`, act: 'replier', data: { id: l.id } });
+  }
+  return out;
+}
+
 export function actionsRadiales(S, i) {
   const m = S.moi;
   const items = [];
@@ -2225,6 +2294,7 @@ export function actionsRadiales(S, i) {
         }),
       }));
       if (sous.length) items.push({ ico: 'helmet-safety', label: 'Construire', sous: sous.length === 1 ? sous[0].sous : sous });
+      items.push(...menuLanceurs(S, i));
     } else {
       const d = batDef(S, b);
       const niv = S.carte.niv[i];
@@ -2255,6 +2325,7 @@ export function actionsRadiales(S, i) {
         if (tirs.length) items.push({ ico: 'crosshairs', label: 'Tirer / Lancer', sous: tirs, danger: true });
       }
       items.push({ ico: 'sliders', label: `Gérer : ${d?.nom || b}`, info: 'Production, recherche, détails', act: 'infos_case', data: { case: i } });
+      items.push(...menuLanceurs(S, i));
       if (b !== 'capitale') items.push({ ico: 'trash', label: 'Démolir', act: 'demolir', data: { case: i }, danger: true });
     }
   }
@@ -2315,10 +2386,19 @@ export function actionsRadiales(S, i) {
     if (rel === 'guerre') {
       const frappes = [];
       const vus = new Set();
+      const finale = aTech(S, S.defs.tech_finale);
       for (const [id, n] of Object.entries(m.materiel || {})) {
         const u = uniDef(S, id);
-        if (!u || !n || u.domaine !== 'missile') continue;
-        frappes.push({ ico: u.icone, label: `Tirer : ${u.nom}`, info: `${n} en stock · silo ou bombardier`, act: 'tirer_ici', data: { genre: id, case: i }, danger: id === 'missile_nucleaire' });
+        const md = misDef(S, id);
+        if (!u || !n || u.domaine !== 'missile' || !md || md.classe === 'intercepteur') continue;
+        const info = `${n} en stock · ${nomsLanceurs(md)}`;
+        if (id === 'missile_nucleaire') { frappes.push({ ico: u.icone, label: `Tirer : ${u.nom}`, info, act: 'tirer_ici', data: { genre: id, case: i, ogive: 'nucleaire' }, danger: true }); continue; }
+        const ogives = (S.defs.ogives || []).filter(o => o[0] !== 'nucleaire' || md.nucleaire).map(([og, nom, sup, desc]) => ({
+          ico: og === 'nucleaire' ? 'radiation' : og === 'sous_munitions' ? 'burst' : og === 'penetrante' ? 'arrow-down' : og === 'thermobarique' ? 'fire' : 'bomb',
+          label: `Ogive ${nom.toLowerCase()}`, info: og === 'nucleaire' && !finale ? 'Technologie finale requise' : (sup ? `+${fmt(Math.ceil(u.cout[0] * sup))} crédits · ` : '') + desc,
+          act: 'tirer_ici', data: { genre: id, case: i, ogive: og }, danger: og === 'nucleaire', off: og === 'nucleaire' && !finale,
+        }));
+        frappes.push({ ico: u.icone, label: `Tirer : ${u.nom}`, info, sous: ogives });
       }
       const avions = Object.entries(m.materiel || {}).filter(([id, n]) => n > 0 && uniDef(S, id)?.domaine === 'air').reduce((a, [, n]) => a + n, 0);
       if (avions) frappes.push({ ico: 'jet-fighter', label: 'Raid aérien', info: `${avions} avion${avions > 1 ? 's' : ''} · depuis votre base aérienne`, act: 'raid_ici', data: { case: i } });

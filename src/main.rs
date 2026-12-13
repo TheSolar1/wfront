@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 // ══════════════════════════════════════════════════════════════════
 // WFront — serveur
 // Processus independant de VEX (son propre port), qui reutilise la
@@ -17,6 +18,7 @@ mod defs;
 mod essais;
 mod demographie;
 mod entrainement;
+mod missiles;
 mod fabrication;
 mod front;
 mod jeu;

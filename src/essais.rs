@@ -347,6 +347,55 @@ mod tests {
         assert!((30.0 - p.res[UR] - p.ur_enrichi * 1.5).abs() < 0.01);
     }
 
+    /// Arsenal : deployer un HIMARS, tirer un ATACMS, interception par Patriot.
+    #[test]
+    fn lanceur_mobile_et_interception() {
+        let regles = Regles { protection_s: 0, vitesse: 1.0, monde_reel: false, largeur_monde: 500 };
+        let mut m = Monde::generer(84, 52, 20260925);
+        fonder(&mut m, 2, &regles);
+        let a = jeu::pays_du_joueur(&m, BASE_ID).unwrap();
+        let b = jeu::pays_du_joueur(&m, BASE_ID - 1).unwrap();
+        let j = joueur(BASE_ID);
+        // Case de A la plus proche de la capitale de B.
+        // Un avant-poste de A a 3-4 cases de la capitale de B.
+        let cible = m.pays[&b].capitale;
+        let pos = (0..m.cases.len()).find(|&i| est_terre(m.cases[i].terrain) && (3..=4).contains(&m.distance(i, cible))).unwrap();
+        m.cases[pos].proprio = Some(a);
+        {
+            let p = m.pays.get_mut(&a).unwrap();
+            p.materiel.insert("himars".into(), 1);
+            p.materiel.insert("atacms".into(), 10);
+            p.res[CR] = 1e6;
+        }
+        jeu::commande(&mut m, &j, &json!({ "action": "guerre", "pays": b }), &regles).unwrap();
+        let tir = json!({ "action": "missile", "genre": "atacms", "cible": cible });
+        assert!(jeu::commande(&mut m, &j, &tir, &regles).is_err(), "sans lanceur : refuse");
+        jeu::commande(&mut m, &j, &json!({ "action": "deployer", "lanceur": "himars", "case": pos }), &regles).unwrap();
+        assert!(jeu::commande(&mut m, &j, &tir, &regles).is_err(), "pendant l'installation : refuse");
+        m.temps += 61.0;
+        let portee = m.portee(unite("atacms").unwrap().portee);
+        assert!(m.distance(pos, cible) <= portee, "trop loin : {} > {}", m.distance(pos, cible), portee);
+        // Defense : B a une batterie sol-air pres de la cible et des Patriot.
+        let aa = m.voisins(cible).into_iter().chain(std::iter::once(cible)).find(|&v| m.cases[v].proprio == Some(b) && m.cases[v].bat.is_none()).unwrap_or(cible);
+        if m.cases[aa].bat.is_none() {
+            m.cases[aa].bat = Some("defense_aa".into());
+            m.cases[aa].niv = 1;
+        }
+        m.pays.get_mut(&b).unwrap().materiel.insert("pac3".into(), 20);
+        let mut abattus = 0;
+        for _ in 0..10 {
+            let r = jeu::commande(&mut m, &j, &json!({ "action": "missile", "genre": "atacms", "cible": cible, "ogive": "sous_munitions" }), &regles);
+            assert!(r.is_ok(), "tir : {:?}", r);
+            for _ in 0..120 { jeu::tick(&mut m, 1.0); }
+        }
+        assert!(m.missiles.is_empty());
+        let restants = m.pays[&b].materiel.get("pac3").copied().unwrap_or(0);
+        assert!(restants < 20, "des Patriot ont ete tires");
+        abattus += m.evenements.iter().filter(|e| e.texte.contains("abattu par votre")).count();
+        assert!(abattus >= 3, "PAC-3 contre ATACMS (80 %) : {} abattus sur 10", abattus);
+        assert!(m.pays[&a].materiel.get("atacms").copied().unwrap_or(0) == 0);
+    }
+
     /// Chaine nucleaire complete, par les memes commandes que le joueur :
     /// silo -> missile nucleaire -> guerre -> tir -> impact.
 
