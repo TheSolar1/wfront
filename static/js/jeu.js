@@ -882,7 +882,7 @@ function lancerNucleaire(a, genre, i) {
   const st = m.stock || {};
   const dispo = { uranium: m.ur_enrichi || 0, plutonium: st.Pu || 0, ogive: st.ogive_nucleaire || 0, ogive_h: st.ogive_h || 0 };
   const defaut = dispo.ogive_h >= 1 ? 'ogive_h' : dispo.ogive >= 1 ? 'ogive' : dispo.plutonium > dispo.uranium ? 'plutonium' : 'uranium';
-  modaleOk = () => agir('missile', { armee: a.id, genre, cible: i, matiere: +val('n-kg') || 0, fissile: val('n-fissile'), explosifs: +val('n-expl') || 0 });
+  modaleOk = () => agir('missile', { armee: a.id, genre, ogive: 'nucleaire', cible: i, matiere: +val('n-kg') || 0, fissile: val('n-fissile'), explosifs: +val('n-expl') || 0 });
   modale(`<div class="wf-modale-tete">${ico('radiation')}<h2>Lancer une frappe nucléaire ?</h2></div>
     <p>Cible : <b>${esc(cible?.nom || 'cette zone')}</b>. Toute la planète verra le lancement. Le cœur de l'explosion devient une terre neutre et irradiée ; autour, les bâtiments sont détruits et les pertes dépendent de la densité de population. Plus la charge est grosse, plus le rayon est grand, <b>sans limite</b> : une charge énorme rase toute la carte, votre pays compris.</p>
     <div class="wf-form">
@@ -1375,10 +1375,12 @@ const ACTIONS = {
   infos_case: d => choisirCase(+d.case),
   // Tir direct depuis le menu radial de la case visee (sans choisir la cible apres).
   tirer_ici: d => {
-    // Le serveur choisit le depart : silo a portee, ou bombardier.
-    if (d.genre === 'missile_nucleaire') lancerNucleaire({ id: 0 }, d.genre, +d.case);
-    else agir('missile', { genre: d.genre, cible: +d.case });
+    // Le serveur choisit le lanceur a portee le plus proche.
+    if (d.genre === 'missile_nucleaire' || d.ogive === 'nucleaire') lancerNucleaire({ id: 0 }, d.genre, +d.case);
+    else agir('missile', { genre: d.genre, cible: +d.case, ogive: d.ogive || 'conventionnelle' });
   },
+  deployer: d => agir('deployer', { lanceur: d.lanceur, case: +d.case }),
+  replier: d => agir('replier', { id: +d.id }),
   raid_ici: d => agir('mission', { cible: +d.case }),
   arme_ici: d => {
     const cible = S.pays.get(S.carte.proprio[+d.case]);

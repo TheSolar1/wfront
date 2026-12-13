@@ -250,6 +250,19 @@ pub struct Pays {
     /// Formations en cours : (qualification, soldats, fin en temps de jeu).
     #[serde(default)]
     pub qualif_formation: Vec<(String, f64, f64)>,
+    /// Lanceurs mobiles deployes (missiles.rs).
+    #[serde(default)]
+    pub lanceurs: Vec<Lanceur>,
+}
+
+/// Lanceur mobile deploye sur une case (HIMARS, Iskander, TEL, sol-air).
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Lanceur {
+    pub id: u32,
+    pub genre: String,
+    pub case: usize,
+    /// Operationnel a partir de ce temps de jeu (installation).
+    pub pret: f64,
 }
 
 fn experience_defaut() -> f64 {
@@ -333,6 +346,9 @@ pub struct MissileVol {
     pub explosifs: f64,
     #[serde(default)]
     pub fissile: String,
+    /// Ogive : conventionnelle, sous_munitions, penetrante, thermobarique, nucleaire.
+    #[serde(default)]
+    pub ogive: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]

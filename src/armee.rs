@@ -55,7 +55,7 @@ pub fn forces(m: &Monde, pid: u32) -> Forces {
     let (mut att, mut def) = (0.0, 0.0);
     for (t, &n) in &p.materiel {
         let Some(u) = unite(t) else { continue };
-        if u.domaine == DOM_MISSILE {
+        if u.domaine == DOM_MISSILE || u.domaine == DOM_LANCEUR {
             continue;
         }
         f.equipage += equipage(t) * n as f64 * if p.a("mil_ecoles") { 0.7 } else { 1.0 };
