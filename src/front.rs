@@ -219,7 +219,9 @@ pub fn reserves(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
         if p.recrut_auto {
             let en_formation: f64 = p.formation.iter().map(|l| l.n).sum();
             let place = b.troupes_max - p.troupes - en_formation;
-            let n = (croissance(p, b.troupes_max, en_formation) * dt).min(place).min(b.chomeurs);
+            // Population mecontente : moins de volontaires.
+            let volontaires = 1.0 - 0.7 * b.greve;
+            let n = (croissance(p, b.troupes_max, en_formation) * dt * volontaires).min(place).min(b.chomeurs);
             if n > 0.0 {
                 incorporer(p, n, temps + b.duree_formation);
             }
@@ -408,6 +410,8 @@ fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
             }
             tues(m, d, pertes);
             tues(m, a.de, cout);
+            let e = m.echelle();
+            crate::opinion::victoire(m, a.de, 1.0 / (e * e));
             capturer(m, a.de, i);
         }
         None => {
@@ -423,6 +427,7 @@ fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
 fn tues(m: &mut Monde, pid: u32, n: f64) {
     if let Some(p) = m.pays.get_mut(&pid) {
         p.pop = (p.pop - n.max(0.0) / 1000.0).max(0.0);
+        p.deuil += n.max(0.0);
     }
 }
 

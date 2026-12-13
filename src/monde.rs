@@ -78,6 +78,9 @@ pub struct Revolte {
     pub morts_rebelles: f64,
     #[serde(default)]
     pub morts_soldats: f64,
+    /// Revolte populaire (opinion trop basse), pas religieuse.
+    #[serde(default)]
+    pub populaire: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -195,6 +198,32 @@ pub struct Pays {
     /// Materiel militaire national (armee.rs) : type -> nombre.
     #[serde(default)]
     pub materiel: BTreeMap<String, u32>,
+    // ── Opinion publique (opinion.rs) ──
+    /// Regime politique : 0 democratie, 1 dictature, 2 regime communiste.
+    #[serde(default)]
+    pub regime: u8,
+    /// Docilite de la population (0 a 1) : attenue les mecontentements.
+    #[serde(default)]
+    pub soumission: f64,
+    /// Opinion publique (0 a 100).
+    #[serde(default = "opinion_defaut")]
+    pub opinion: f64,
+    /// Detail du dernier calcul : (raison, points).
+    #[serde(default)]
+    pub opinion_facteurs: Vec<(String, f64)>,
+    /// Habitants tues a la guerre recemment (s'efface en quelques jours).
+    #[serde(default)]
+    pub deuil: f64,
+    /// Victoires recentes (cases prises, revoltes matees ; s'efface aussi).
+    #[serde(default)]
+    pub gloire: f64,
+    /// Greves en cours (pour n'annoncer qu'une fois).
+    #[serde(default)]
+    pub greve: bool,
+}
+
+fn opinion_defaut() -> f64 {
+    60.0
 }
 
 fn tva_defaut() -> f64 {

@@ -624,6 +624,8 @@ fn duree_conversion(i: usize) -> i64 {
 /// tous les ~2000 jours par case), terre neutre annexee (dix fois moins).
 const TAUX_CONQUISE: f64 = 1.0 / (2000.0 * 86_400.0);
 const TAUX_NEUTRE: f64 = 1.0 / (20_000.0 * 86_400.0);
+/// Revoltes populaires (opinion a 0) : par case et par seconde.
+const TAUX_POPULAIRE: f64 = 1.0 / (4000.0 * 86_400.0);
 
 /// Suivi des cases d'une autre religion (toutes les minutes) et combats
 /// du maintien de l'ordre (a chaque tick).
@@ -660,12 +662,25 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
     let mut departs: Vec<(u32, usize)> = Vec::new();
     let mut deja: HashSet<u32> = m.revoltes.values().map(|r| r.pays).collect();
     let mut conversions: Vec<(usize, u8)> = Vec::new();
+    let mut populaires: Vec<(u32, usize)> = Vec::new();
     for i in 0..m.cases.len() {
         let c = &m.cases[i];
         let Some(pid) = c.proprio else { continue };
         let Some(p) = m.pays.get(&pid) else { continue };
+        // Population mecontente : plus de revoltes (jusqu'a 5 fois plus).
+        let colere = 1.0 + 4.0 * crate::opinion::greve(p.opinion);
         if p.religion == 0 || c.rel == 0 || c.rel == p.religion || origine(m, pid, i) {
             m.occupations.remove(&i);
+            // Revolte populaire : l'opinion est au plus bas.
+            if p.opinion < crate::opinion::SEUIL_REVOLTE && !c.revolte && p.protection <= maint && !deja.contains(&pid) && c.hab > 0.0 {
+                let ordre = (1.0 - 0.15 * police.get(&pid).copied().unwrap_or(0.0)).max(0.1);
+                let surface = 1.0 / (m.echelle() * m.echelle());
+                let rage = (crate::opinion::SEUIL_REVOLTE - p.opinion) / crate::opinion::SEUIL_REVOLTE;
+                if rng.gen::<f64>() < TAUX_POPULAIRE * rage * ordre * surface * pas {
+                    populaires.push((pid, i));
+                    deja.insert(pid);
+                }
+            }
             continue;
         }
         let o = match m.occupations.get(&i) {
@@ -690,7 +705,7 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
         let ordre = (1.0 - 0.15 * police.get(&pid).copied().unwrap_or(0.0)).max(0.1);
         // Par case de la carte de reference : 9 fois moins par case fine.
         let surface = 1.0 / (m.echelle() * m.echelle());
-        let taux = if o.conquise { TAUX_CONQUISE } else { TAUX_NEUTRE } * ordre * surface * if integration { 0.6 } else { 1.0 };
+        let taux = if o.conquise { TAUX_CONQUISE } else { TAUX_NEUTRE } * ordre * surface * colere * if integration { 0.6 } else { 1.0 };
         if rng.gen::<f64>() < taux * pas {
             departs.push((pid, i));
             deja.insert(pid);
@@ -708,10 +723,18 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
     for (pid, i) in departs {
         demarrer_revolte(m, pid, i);
     }
+    for (pid, i) in populaires {
+        revolte(m, pid, i, true);
+    }
 }
 
 /// Une region d'une autre religion se souleve autour de la case `i`.
 pub fn demarrer_revolte(m: &mut Monde, pid: u32, i: usize) {
+    revolte(m, pid, i, false)
+}
+
+/// Soulevement autour de la case `i` (religieux ou populaire).
+fn revolte(m: &mut Monde, pid: u32, i: usize, populaire: bool) {
     let rel = m.cases[i].rel;
     let mut zone = vec![i];
     let mut vus: HashSet<usize> = HashSet::from([i]);
@@ -738,14 +761,14 @@ pub fn demarrer_revolte(m: &mut Monde, pid: u32, i: usize) {
     }
     let maint = chrono::Utc::now().timestamp();
     let id = m.nouvel_id();
-    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0 });
+    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0, populaire });
     let nom = m.nom_pays(pid);
     m.evenement(
         Some(pid),
         "alerte",
         format!(
-            "Révolte ({}) : {} rebelles se soulèvent sur {} provinces. Rétablissez l'ordre dans les 3 jours (Population > Révoltes), sinon la région deviendra neutre.",
-            nom_religion(rel).to_lowercase(),
+            "{} : {} rebelles se soulèvent sur {} provinces. Rétablissez l'ordre dans les 3 jours (Population > Révoltes), sinon la région deviendra neutre.",
+            if populaire { "Révolte populaire (opinion au plus bas)".to_string() } else { format!("Révolte ({})", nom_religion(rel).to_lowercase()) },
             rebelles,
             zone.len()
         ),
@@ -811,6 +834,7 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
             }
             if let Some(p) = m.pays.get_mut(&r.pays) {
                 p.pop = (p.pop - df / 1000.0).max(0.0);
+                p.deuil += df;
             }
             if r.rebelles < 1.0 {
                 for &k in &r.cases {
@@ -824,6 +848,7 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
                 );
                 if let Some(p) = m.pays.get_mut(&r.pays) {
                     p.troupes += r.forces;
+                    p.gloire += 10.0;
                 }
                 let c0 = r.cases[0];
                 m.evenement(Some(r.pays), "victoire", maint_ordre, Some(c0));

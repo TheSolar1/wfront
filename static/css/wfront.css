@@ -1082,3 +1082,8 @@ body[data-mode="dev"] .wf-apps-vex, body[data-mode="dev"] .wf-lien-vex { display
 .wf-cmd-besoin .neg { color: var(--danger); }
 .wf-cmd-pied { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: auto; }
 .wf-cmd-pied small { color: var(--text-dim); display: inline-flex; gap: 5px; align-items: center; }
+
+/* Opinion publique : detail des raisons */
+.wf-op { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+.wf-op-ligne { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.wf-op-ligne.total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; font-weight: 600; }

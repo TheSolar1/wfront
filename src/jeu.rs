@@ -96,6 +96,8 @@ pub struct Bilan {
     /// Habitants par religion (id, habitants).
     pub religions: Vec<(u8, f64)>,
     pub revoltes: u32,
+    /// Greves (0 a 1) : part des actifs qui refusent de travailler en plus.
+    pub greve: f64,
     // ── Armee (armee.rs) ──
     pub mult_attaque: f64,
     pub mult_defense: f64,
@@ -213,7 +215,8 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         // TVA : au-dela de 20 %, une partie des actifs ne veut plus
         // travailler (le salaire net ne vaut plus la peine).
         b.tva = p.tva.clamp(0.0, demo::TVA_MAX);
-        b.participation = demo::participation(b.tva);
+        b.greve = crate::opinion::greve(p.opinion);
+        b.participation = demo::participation(b.tva) * (1.0 - 0.5 * b.greve);
         let civils = (b.actifs - sold - recr).max(0.0);
         let dispo = civils * b.participation;
         b.travailleurs = dispo.min(b.emplois);
@@ -1971,6 +1974,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     front::reserves(m, &bl, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
+    crate::opinion::evoluer(m, &bl, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -2377,6 +2381,7 @@ fn missions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
                 let k = (feu_sol * 0.4).min(po.troupes);
                 po.troupes -= k;
                 po.pop = (po.pop - k / 1000.0).max(0.0);
+                po.deuil += k;
                 detruits += k.round();
             }
         }
@@ -3943,6 +3948,13 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         formation: vec![],
         tva: 0.2,
         materiel: BTreeMap::new(),
+        regime: 0,
+        soumission: 0.0,
+        opinion: 60.0,
+        opinion_facteurs: vec![],
+        deuil: 0.0,
+        gloire: 0.0,
+        greve: false,
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),

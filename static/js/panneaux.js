@@ -146,6 +146,7 @@ function panneauPays(S) {
       <p>${m.devise ? '« ' + esc(m.devise) + ' »' : '<i>Aucune devise</i>'}</p>
       <div class="wf-puces">
         ${spe ? puce(spe.nom, 'accent', spe.icone) : ''}
+        ${puce((S.defs.regimes || [])[m.regime || 0] || 'Démocratie', '', 'landmark-flag')}
         ${bloc ? `<span class="wf-puce" style="--bc:${esc(bloc.couleur)}">${ico('people-group')}${esc(bloc.sigle)}</span>` : ''}
         ${protection > 0 ? puce('Protégé ' + duree(protection), 'bleu', 'shield-halved') : ''}
       </div>
@@ -163,6 +164,8 @@ function panneauPays(S) {
     <div class="wf-stat">${ico('gears')}<b>×${b.vitesse.toFixed(2).replace('.', ',')}</b><span>Vitesse de construction · chantiers illimités</span></div>
     <div class="wf-stat">${ico('ranking-star')}<b>${fmt(m.scores.global)}</b><span>Score global</span></div>
   </div>
+
+  ${blocOpinion(S)}
 
   ${blocTva(S)}
 
@@ -1190,6 +1193,8 @@ function panneauAide(S) {
   <h3>${ico('radiation')} Le nucléaire</h3>
   <p>Un missile nucléaire rase tout dans un rayon d'une case (bâtiments détruits, zone irradiée 30 min) et frappe encore fort jusqu'à deux cases (moitié des dégâts, bâtiments −2 niveaux, 15 min d'irradiation). Chaque nation touchée perd la moitié de sa population, et le lanceur perd 200 d'influence. Seul le <b>bouclier antimissile</b> peut l'intercepter. Toute la planète est prévenue au lancement.</p>
   <p><b>Comment tirer :</b> 1. recherchez « Missiles de croisière » et « Dissuasion nucléaire » (branche militaire) ; 2. construisez un <b>silo à missiles</b> ; 3. cliquez sur le silo et produisez un missile (le nucléaire demande de l'uranium enrichi) ; 4. déclarez la guerre à la cible (Diplomatie) ; 5. cliquez sur une case du pays visé, « Frappes », puis choisissez le missile et confirmez.</p>
+  <h3>${ico('face-smile')} Opinion publique et régime</h3>
+  <p>Chaque pays garde le <b>régime</b> de son vrai pays (démocratie, dictature ou régime communiste), sans pouvoir en changer. Sous une dictature, la population est plus <b>docile</b> : elle se plaint beaucoup moins. L'<b>opinion</b> (sur 100, dans Mon pays) baisse avec une TVA au-dessus de 20 %, le chômage, les guerres et leurs morts, les habitants d'une autre religion ; elle monte avec les hôpitaux et services, les victoires et une TVA basse. Sous 40 : <b>grèves</b> (moins de travailleurs), moins de recrues, plus de révoltes. Sous 25 : <b>révoltes populaires</b>.</p>
   <h3>${ico('people-group')} Diplomatie et blocs</h3>
   <p>Pactes de non-agression, traités de paix, aide en ressources et espionnage. Les <b>blocs</b> fonctionnent comme de grandes alliances : vision partagée, trésor commun, canal privé, et <b>défense collective</b> — attaquer un membre, c'est attaquer tout le bloc.</p>
   <h3>${ico('keyboard')} Raccourcis</h3>
@@ -1825,6 +1830,31 @@ function etapeFormation(k) {
   return k < 0.15 ? 'Incorporation : visite médicale et paquetage' : k < 0.55 ? 'Classes : formation de base' : k < 0.9 ? 'Exercices sur le terrain' : 'Affectation dans les unités';
 }
 
+/** Opinion publique, regime politique et detail des raisons (opinion.rs). */
+function blocOpinion(S) {
+  const m = S.moi;
+  const op = Math.round(m.opinion ?? 60);
+  const regime = (S.defs.regimes || [])[m.regime || 0] || 'Démocratie';
+  const soum = m.soumission ?? 0.25;
+  const etat = op < 25 ? 'Colère : grèves et révoltes populaires' : op < 40 ? 'Mécontentement : grèves' : op < 60 ? 'Population partagée' : op < 80 ? 'Population satisfaite' : 'Population enthousiaste';
+  const docile = soum >= 0.7 ? 'très docile' : soum >= 0.45 ? 'plutôt docile' : soum >= 0.2 ? 'exigeante' : 'très revendicative';
+  const f = (m.opinion_facteurs || []).slice().sort((a, b) => a[1] - b[1]);
+  const cible = Math.max(0, Math.min(100, 60 + f.reduce((a, x) => a + x[1], 0)));
+  const v = x => (x > 0 ? '+' : '') + x.toFixed(1).replace('.', ',');
+  const lignes = f.map(([n, x]) => `<div class="wf-op-ligne"><span>${esc(n)}</span><b class="${x >= 0 ? 'pos' : 'neg'}">${v(x)}</b></div>`).join('');
+  return `${titre('Opinion publique', 'face-smile', `<small>${esc(regime)}</small>`)}
+  <div class="wf-stats">
+    <div class="wf-stat ${op < 40 ? 'alerte' : ''}">${ico(op < 40 ? 'face-angry' : op < 60 ? 'face-meh' : 'face-smile')}<b>${op} / 100</b><span>${etat}</span>${barre(op / 100, op < 40 ? 'rouge' : '')}</div>
+    <div class="wf-stat">${ico('landmark-flag')}<b>${esc(regime)}</b><span>Population ${docile} : les mécontentements comptent à ${Math.round((1 - soum) / 0.75 * 100)} %</span></div>
+  </div>
+  <div class="wf-op">
+    <div class="wf-op-ligne"><span>Base</span><b>60</b></div>${lignes}
+    <div class="wf-op-ligne total"><span>L'opinion se dirige vers</span><b>${Math.round(cible)}</b></div>
+  </div>
+  <p class="wf-aide">Le régime est celui du vrai pays et ne change pas. L'opinion baisse avec une TVA élevée, le chômage, les guerres et leurs morts, les habitants d'une autre religion ; elle monte avec les hôpitaux et services, les victoires et une TVA basse.
+    Sous <b>40</b> : grèves (moins de travailleurs), moins de recrues, plus de révoltes. Sous <b>25</b> : révoltes populaires.</p>`;
+}
+
 function panneauPopulation(S) {
   const m = S.moi;
   if (!m) return vide('Vous ne dirigez encore aucune nation.<br><button class="wf-btn" data-act="fonder">Fonder ma nation</button>', 'people-group');
@@ -1855,7 +1885,7 @@ function panneauPopulation(S) {
     const besoin = Math.ceil((r.rebelles || 0) * 1.15) - (r.forces || 0);
     const defaut = Math.min(Math.floor(m.troupes), Math.max(10, Math.ceil((r.rebelles || 0) * 1.4)));
     return `<div class="wf-revolte">
-      <div class="wf-revolte-tete">${ico('fire')}<b>Révolte ${rel ? '(' + esc(rel.nom.toLowerCase()) + ')' : ''}</b><span>${r.cases.length} provinces</span>
+      <div class="wf-revolte-tete">${ico('fire')}<b>${r.populaire ? 'Révolte populaire' : `Révolte ${rel ? '(' + esc(rel.nom.toLowerCase()) + ')' : ''}`}</b><span>${r.cases.length} provinces</span>
         <button class="wf-btn-ic" data-act="voir" data-case="${r.cases[0]}" title="Voir sur la carte">${ico('location-crosshairs')}</button></div>
       <div class="wf-stats petit">
         <div class="wf-stat"><b>${nb(r.rebelles)}</b><span>Rebelles</span></div>
@@ -1885,6 +1915,7 @@ function panneauPopulation(S) {
     <div class="wf-stat">${ico('baby')}<b>${nb(m.naissances)}</b><span>Naissances par jour</span></div>
     <div class="wf-stat">${ico('cross')}<b>${nb(m.deces)}</b><span>Décès par jour</span></div>
     <div class="wf-stat ${pourvus < 100 ? 'alerte' : ''}">${ico('helmet-safety')}<b>${pourvus} %</b><span>Emplois pourvus · ${nb(b.emplois)} postes</span>${barre(pourvus / 100, pourvus < 100 ? 'rouge' : '')}</div>
+    <div class="wf-stat ${(m.opinion ?? 60) < 40 ? 'alerte' : ''}">${ico((m.opinion ?? 60) < 40 ? 'face-angry' : 'face-smile')}<b>${Math.round(m.opinion ?? 60)} / 100</b><span>Opinion publique${b.greve > 0 ? ` · grèves : ${Math.round(b.greve * 50)} % des actifs en moins` : ''} (détail dans Mon pays)</span></div>
   </div>
   <p class="wf-aide">${ico('clock')} 1 jour réel = 2 ans dans le jeu : les enfants nés aujourd'hui travailleront dans 9 jours.</p>
 

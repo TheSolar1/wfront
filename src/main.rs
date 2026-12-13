@@ -19,6 +19,7 @@ mod fabrication;
 mod front;
 mod jeu;
 mod monde;
+mod opinion;
 mod passkey;
 mod reseau;
 mod vue;
