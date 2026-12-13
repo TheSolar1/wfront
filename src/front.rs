@@ -165,7 +165,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
         }
     }
     let id = m.nouvel_id();
-    m.attaques.insert(id, Attaque { id, de: pid, cible, troupes: envoi, vise: i, prises: 0, progres: 0.0, bateau });
+    m.attaques.insert(id, Attaque::nouvelle(id, pid, cible, envoi, i, bateau));
     m.pays.get_mut(&pid).unwrap().troupes -= envoi;
     let quoi = match (cible, bateau.is_some()) {
         (_, true) => format!("{} troupes embarquent pour un débarquement.", envoi),
@@ -186,6 +186,7 @@ pub fn rappeler(m: &mut Monde, pid: u32, id: u32) -> Result<String, String> {
         return Err("Les troupes sont en mer : impossible de les rappeler.".into());
     }
     m.attaques.remove(&id);
+    crate::bataille::fin(m, &a);
     if let Some(p) = m.pays.get_mut(&pid) {
         p.troupes += a.troupes;
     }
@@ -270,6 +271,7 @@ pub fn avancer(m: &mut Monde, dt: f64) {
         let Some(mut a) = m.attaques.remove(&id) else { continue };
         let fini = avancer_une(m, &mut a, dt);
         if fini {
+            crate::bataille::fin(m, &a);
             if let Some(p) = m.pays.get_mut(&a.de) {
                 if !p.elimine {
                     p.troupes += a.troupes.max(0.0);
@@ -320,6 +322,10 @@ fn avancer_une(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
         }
         return false;
     }
+    // Contre une nation : une vraie bataille (bataille.rs).
+    if a.cible.is_some() {
+        return !crate::bataille::combat(m, a, dt);
+    }
     !prendre_voisines(m, a, dt)
 }
 
@@ -341,7 +347,7 @@ fn prendre_voisines(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
 /// Case du front la plus proche de la case visee : recherche en anneaux
 /// autour de la case visee (la carte compte des millions de cases), puis
 /// parcours complet en dernier recours.
-fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
+pub(crate) fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
     let ok = |i: usize| {
         let c = &m.cases[i];
         c.proprio == a.cible && est_terre(c.terrain) && !m.zone_morte(i) && touche(m, a.de, i)
@@ -379,7 +385,7 @@ fn prochaine(m: &Monde, a: &Attaque) -> Option<usize> {
 }
 
 /// Prend la case `i` si les troupes suffisent.
-fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
+pub(crate) fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
     let mut cout = cout_case(m, i);
     if m.cases[i].proprio.is_none() && m.pays.get(&a.de).map(|p| p.spe == "batisseuse").unwrap_or(false) {
         cout *= 0.75;

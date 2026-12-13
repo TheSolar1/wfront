@@ -81,6 +81,13 @@ pub struct Revolte {
     /// Revolte populaire (opinion trop basse), pas religieuse.
     #[serde(default)]
     pub populaire: bool,
+    /// Repression automatique (le joueur peut la reprendre en main).
+    #[serde(default = "vrai_revolte")]
+    pub auto: bool,
+}
+
+fn vrai_revolte() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -220,6 +227,17 @@ pub struct Pays {
     /// Greves en cours (pour n'annoncer qu'une fois).
     #[serde(default)]
     pub greve: bool,
+    // ── Combat (bataille.rs) ──
+    /// Part de la reserve envoyee automatiquement defendre les fronts.
+    #[serde(default = "part_defense_defaut")]
+    pub part_defense: f64,
+    /// Front (offensive ennemie) qui recoit les renforts en priorite.
+    #[serde(default)]
+    pub front_prioritaire: Option<u32>,
+}
+
+fn part_defense_defaut() -> f64 {
+    0.5
 }
 
 fn opinion_defaut() -> f64 {
@@ -228,6 +246,17 @@ fn opinion_defaut() -> f64 {
 
 fn tva_defaut() -> f64 {
     0.2
+}
+
+impl Attaque {
+    pub fn nouvelle(id: u32, de: u32, cible: Option<u32>, troupes: f64, vise: usize, bateau: Option<(usize, f64)>) -> Attaque {
+        Attaque {
+            id, de, cible, troupes, vise, prises: 0, progres: 0.0, bateau,
+            defense: 0.0, defense_voulue: None, posture_att: 0, posture_def: 0, mat_att: None, mat_def: None, usure: [0.0; 2],
+            pertes_att: 0.0, pertes_def: 0.0, reprises: 0, gains: vec![], front: None, forces: [0.0; 5], serie: vec![],
+            debut: chrono::Utc::now().timestamp(),
+        }
+    }
 }
 
 impl Pays {
@@ -367,6 +396,48 @@ pub struct Attaque {
     /// Debarquement : case cotiere visee et secondes de traversee restantes.
     #[serde(default)]
     pub bateau: Option<(usize, f64)>,
+    // ── Bataille (bataille.rs), contre une nation seulement ──
+    /// Soldats du defenseur engages sur ce front.
+    #[serde(default)]
+    pub defense: f64,
+    /// Defense fixee a la main par le defenseur (None = automatique).
+    #[serde(default)]
+    pub defense_voulue: Option<f64>,
+    /// Posture de l'attaquant : 0 attaquer, 1 tenir ses positions.
+    #[serde(default)]
+    pub posture_att: u8,
+    /// Posture du defenseur : 0 tenir, 1 contre-attaquer.
+    #[serde(default)]
+    pub posture_def: u8,
+    /// Materiel engage par chaque camp (None = reparti automatiquement).
+    #[serde(default)]
+    pub mat_att: Option<BTreeMap<String, u32>>,
+    #[serde(default)]
+    pub mat_def: Option<BTreeMap<String, u32>>,
+    /// Usure du materiel engage (une unite detruite a chaque point).
+    #[serde(default)]
+    pub usure: [f64; 2],
+    #[serde(default)]
+    pub pertes_att: f64,
+    #[serde(default)]
+    pub pertes_def: f64,
+    /// Cases reprises par la contre-attaque du defenseur.
+    #[serde(default)]
+    pub reprises: u32,
+    /// Cases prises par l'offensive (les plus recentes a la fin).
+    #[serde(default)]
+    pub gains: Vec<usize>,
+    /// Case disputee en ce moment.
+    #[serde(default)]
+    pub front: Option<usize>,
+    /// Dernier calcul : [force attaquant, force defenseur, x materiel att, x materiel def, x terrain].
+    #[serde(default)]
+    pub forces: [f64; 5],
+    /// Part de l'attaquant dans le rapport de forces, toutes les 5 s (60 points).
+    #[serde(default)]
+    pub serie: Vec<f32>,
+    #[serde(default)]
+    pub debut: i64,
 }
 
 /// Nuage radioactif pousse par le vent apres un accident nucleaire.
@@ -475,6 +546,10 @@ pub struct Monde {
     /// Cases modifiees recemment : (revision, case).
     #[serde(skip)]
     pub journal: VecDeque<(u64, usize)>,
+    /// Annonces des prises de provinces, par (attaquant, defenseur) :
+    /// (derniere annonce, prises depuis). Une toutes les 30 s au plus.
+    #[serde(skip)]
+    pub annonces_prises: HashMap<(u32, u32), (i64, u32)>,
     /// Nombre de cases de chaque nation (mis a jour a chaque tick).
     #[serde(skip)]
     pub nb_cases: HashMap<u32, usize>,
@@ -1127,6 +1202,7 @@ impl Monde {
             demo_acc: 0.0,
             occ_acc: 0.0,
             journal: VecDeque::new(),
+            annonces_prises: HashMap::new(),
             nb_cases: HashMap::new(),
         };
 

@@ -408,8 +408,16 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
         .attaques
         .values()
         .filter(|a| pid.is_some() && (Some(a.de) == pid || a.cible == pid))
-        .map(|a| json!({"id": a.id, "de": a.de, "cible": a.cible, "troupes": a.troupes.floor(), "vise": a.vise, "prises": a.prises,
-            "bateau": a.bateau.map(|(c, r)| json!({"case": c, "reste": r}))}))
+        .map(|a| {
+            let att = Some(a.de) == pid;
+            let arr = |x: f64| (x * 100.0).round() / 100.0;
+            json!({"id": a.id, "de": a.de, "cible": a.cible, "troupes": a.troupes.floor(), "vise": a.vise, "prises": a.prises,
+                "bateau": a.bateau.map(|(c, r)| json!({"case": c, "reste": r})),
+                "defense": a.defense.floor(), "auto": a.defense_voulue.is_none(), "posture_att": a.posture_att, "posture_def": a.posture_def,
+                "mat": if att { json!(a.mat_att) } else { json!(a.mat_def) },
+                "pertes_att": a.pertes_att.round(), "pertes_def": a.pertes_def.round(), "reprises": a.reprises, "front": a.front,
+                "forces": a.forces.iter().map(|&x| arr(x)).collect::<Vec<_>>(), "serie": a.serie, "debut": a.debut})
+        })
         .collect();
     let missiles: Vec<Value> = m
         .missiles
@@ -490,7 +498,7 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
             let mien = Some(r.pays) == pid;
             json!({ "id": r.id, "pays": r.pays, "cases": r.cases, "religion": r.religion, "populaire": r.populaire, "limite": r.limite, "debut": r.debut,
                 "rebelles": if mien { json!(r.rebelles.round()) } else { Value::Null },
-                "forces": if mien { json!(r.forces.round()) } else { Value::Null } })
+                "forces": if mien { json!(r.forces.round()) } else { Value::Null }, "auto": r.auto })
         })
         .collect();
     // Historique de population : seulement les nouveaux points.

@@ -12,6 +12,7 @@
 
 mod admin;
 mod armee;
+mod bataille;
 mod defs;
 mod essais;
 mod demographie;

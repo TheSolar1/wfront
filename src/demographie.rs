@@ -456,7 +456,7 @@ pub fn entre(p: &Pays, a0: usize, a1: usize) -> f64 {
 pub fn soldats(m: &Monde, pid: u32) -> (f64, f64) {
     let Some(p) = m.pays.get(&pid) else { return (0.0, 0.0) };
     let formation: f64 = p.formation.iter().map(|l| l.n).sum();
-    let attaques: f64 = m.attaques.values().filter(|a| a.de == pid).map(|a| a.troupes.max(0.0)).sum();
+    let attaques: f64 = m.attaques.values().map(|a| if a.de == pid { a.troupes.max(0.0) } else if a.cible == Some(pid) { a.defense.max(0.0) } else { 0.0 }).sum();
     let ordre: f64 = m.revoltes.values().filter(|r| r.pays == pid).map(|r| r.forces).sum();
     (p.troupes + attaques + ordre, formation)
 }
@@ -761,7 +761,7 @@ fn revolte(m: &mut Monde, pid: u32, i: usize, populaire: bool) {
     }
     let maint = chrono::Utc::now().timestamp();
     let id = m.nouvel_id();
-    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0, populaire });
+    m.revoltes.insert(id, Revolte { id, pays: pid, cases: zone.clone(), religion: rel, rebelles, debut: maint, limite: maint + DELAI_REVOLTE, forces: 0.0, morts_rebelles: 0.0, morts_soldats: 0.0, populaire, auto: true });
     let nom = m.nom_pays(pid);
     m.evenement(
         Some(pid),
@@ -791,6 +791,33 @@ pub fn reprimer(m: &mut Monde, pid: u32, id: u32, troupes: f64) -> Result<String
     Ok(format!("{} soldats partent rétablir l'ordre.", n))
 }
 
+/// Reprend la main sur une revolte : retirer des soldats (`retrait`, la
+/// repression automatique s'arrete) ou la rendre automatique (`auto`).
+pub fn ordre_revolte(m: &mut Monde, pid: u32, id: u32, op: &str, n: f64) -> Result<String, String> {
+    let r = m.revoltes.get_mut(&id).filter(|r| r.pays == pid).ok_or("Révolte introuvable.")?;
+    match op {
+        "auto" => {
+            r.auto = true;
+            Ok("Répression automatique : l'armée enverra ce qu'il faut.".into())
+        }
+        "retrait" => {
+            let n = if n.is_finite() { n.floor().min(r.forces.floor()) } else { 0.0 };
+            if n < 1.0 {
+                return Err("Aucun soldat à retirer.".into());
+            }
+            r.forces -= n;
+            r.auto = false;
+            m.pays.get_mut(&pid).unwrap().troupes += n;
+            Ok(format!("{} soldats rentrent ; la répression automatique est suspendue.", n))
+        }
+        _ => Err("Ordre inconnu.".into()),
+    }
+}
+
+/// Delai avant que l'armee n'intervienne d'elle-meme (le joueur en ligne
+/// a le temps de choisir).
+const DELAI_REPRESSION: i64 = 60;
+
 /// Combats du maintien de l'ordre et fin des revoltes.
 fn maintien_ordre(m: &mut Monde, dt: f64) {
     if m.revoltes.is_empty() {
@@ -813,6 +840,22 @@ fn maintien_ordre(m: &mut Monde, dt: f64) {
                 p.troupes += r.forces;
             }
             continue;
+        }
+        // Repression automatique : l'armee envoie de quoi l'emporter (rebelles
+        // x 1,5), meme si le joueur n'est pas la.
+        if r.auto && maint - r.debut >= DELAI_REPRESSION {
+            let besoin = (r.rebelles * 1.5 - r.forces).floor();
+            if let Some(p) = m.pays.get_mut(&r.pays) {
+                let n = besoin.min((p.troupes * p.part_defense.max(0.3)).floor());
+                if besoin >= 10.0 && n >= 10.0 {
+                    let premier = r.forces < 1.0 && r.morts_soldats < 1.0;
+                    p.troupes -= n;
+                    r.forces += n;
+                    if premier {
+                        m.evenement(Some(r.pays), "militaire", format!("Répression automatique : {} soldats partent rétablir l'ordre.", n), r.cases.first().copied());
+                    }
+                }
+            }
         }
         // Combat : les rebelles se battent chez eux (+30 %).
         if r.forces > 0.0 && r.rebelles > 0.0 {

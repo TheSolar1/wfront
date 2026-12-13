@@ -1186,8 +1186,23 @@ pub fn capturer(m: &mut Monde, pid: u32, i: usize) {
     }
     if let Some(a) = ancien {
         let nom_def = m.nom_pays(a);
-        m.evenement(Some(a), "alerte", format!("{} s'est emparé d'une de vos provinces.", nom_att), Some(i));
-        m.evenement(Some(pid), "victoire", format!("Province conquise sur {}.", nom_def), Some(i));
+        // Sur la carte fine, une offensive prend des dizaines de cases par
+        // minute : une annonce toutes les 30 s au plus (la fenetre de
+        // bataille montre le reste).
+        let maint = maintenant();
+        let e = m.annonces_prises.entry((pid, a)).or_insert((0, 0));
+        e.1 += 1;
+        if maint - e.0 >= 30 {
+            let n = e.1;
+            *e = (maint, 0);
+            if n <= 1 {
+                m.evenement(Some(a), "alerte", format!("{} s'est emparé d'une de vos provinces.", nom_att), Some(i));
+                m.evenement(Some(pid), "victoire", format!("Province conquise sur {}.", nom_def), Some(i));
+            } else {
+                m.evenement(Some(a), "alerte", format!("{} s'est emparé de {} de vos provinces.", nom_att, n), Some(i));
+                m.evenement(Some(pid), "victoire", format!("{} provinces conquises sur {}.", n, nom_def), Some(i));
+            }
+        }
         if capitale_tombee {
             let butin = m.pays.get(&a).map(|p| (p.res[CR] * 0.25).floor()).unwrap_or(0.0);
             if let Some(p) = m.pays.get_mut(&a) {
@@ -1972,6 +1987,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     inventions(m, &bl, dt, &mut rng);
     // ── Troupes et offensives (facon OpenFront) ──
     front::reserves(m, &bl, dt);
+    crate::bataille::repartir(m, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
     crate::opinion::evoluer(m, &bl, dt);
@@ -2903,6 +2919,18 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         "rappeler" => {
             let id = u(cmd, "id").ok_or("Offensive manquante.")? as u32;
             front::rappeler(m, pid, id)
+        }
+        // ── Batailles (bataille.rs) ──
+        "front" => crate::bataille::ordre(m, pid, cmd),
+        "defense_part" => {
+            let part = cmd.get("part").and_then(|v| v.as_f64()).filter(|x| x.is_finite()).ok_or("Part invalide.")?;
+            let part = (part.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+            m.pays.get_mut(&pid).unwrap().part_defense = part;
+            Ok(format!("Défense automatique : {} % de la réserve part défendre les fronts.", (part * 100.0).round()))
+        }
+        "ordre_revolte" => {
+            let id = u(cmd, "revolte").ok_or("Révolte manquante.")? as u32;
+            demo::ordre_revolte(m, pid, id, cmd.get("op").and_then(|v| v.as_str()).unwrap_or(""), cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0))
         }
         // ── Population, armee de citoyens, revoltes ──
         "recruter" => front::recruter(m, pid, &b, cmd.get("n").and_then(|v| v.as_f64()).unwrap_or(0.0)),
@@ -3955,6 +3983,8 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         deuil: 0.0,
         gloire: 0.0,
         greve: false,
+        part_defense: 0.5,
+        front_prioritaire: None,
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),

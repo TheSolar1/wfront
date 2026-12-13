@@ -526,6 +526,128 @@ export function statutArmee(S, a) {
 const EQUIPAGE = { infanterie: 10, forces_speciales: 5, exosoldat: 2, blinde_leger: 4, char: 4, dca_mobile: 4, bombardier: 4, artillerie: 6,
   chasseur: 1, chasseur_furtif: 1, helicoptere: 2, fregate: 40, sous_marin: 40, destroyer: 80, porte_avions: 300 };
 
+// ══════════════════════════════════════════════════════════════════
+// Batailles (bataille.rs) : fenetre en direct et reglages
+// ══════════════════════════════════════════════════════════════════
+const nb2 = x => (Math.round(x * 100) / 100).toFixed(2).replace('.', ',');
+
+/** Fronts ou se bat le joueur (offensives contre une nation, dans les deux sens). */
+export function batailles(S) {
+  const m = S.moi;
+  if (!m) return [];
+  return (S.attaques || []).filter(a => a.cible != null && !a.bateau && (a.de === m.id || a.cible === m.id));
+}
+
+/** Petite courbe du rapport de forces (part de l'attaquant, 0 a 1). */
+function courbeRapport(serie, ca, cd) {
+  if (!serie || serie.length < 2) return '';
+  const w = 300, h = 34;
+  const pts = serie.map((v, k) => `${(k / (serie.length - 1) * w).toFixed(1)},${((1 - v) * h).toFixed(1)}`).join(' ');
+  return `<svg class="wf-bataille-courbe" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="${w}" height="${h}" fill="${cd}" opacity=".18"/><polygon points="0,${h} ${pts} ${w},${h}" fill="${ca}" opacity=".35"/>
+    <polyline points="${pts}" fill="none" stroke="${ca}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <line x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}" stroke="currentColor" stroke-dasharray="3 3" opacity=".35"/></svg>`;
+}
+
+export function fenetreBataille(S) {
+  const m = S.moi;
+  const liste = batailles(S);
+  const a = liste.find(x => x.id === S.bataille);
+  if (!m || !a) return '';
+  const att = a.de === m.id;
+  const pa = S.pays.get(a.de), pd = S.pays.get(a.cible);
+  const [sa, sd, fa, fd, terrain] = a.forces || [0, 0, 1, 1, 1];
+  const part = sa + sd > 0 ? sa / (sa + sd) : 0.5;
+  const ca = pa?.couleur || '#ef4444', cd = pd?.couleur || '#3b82f6';
+  const etat = a.posture_att === 1 && a.posture_def === 0 ? 'Les deux camps tiennent leurs positions'
+    : part > 0.5 && a.posture_att === 0 ? `${esc(pa?.nom || '?')} avance`
+    : part < 0.5 && a.posture_def === 1 ? `${esc(pd?.nom || '?')} contre-attaque`
+    : 'Le front tient';
+  const camp = (p, cote, soldats, mult, posture, pertes) => `<div class="wf-bataille-camp">
+      <div class="wf-bataille-nom">${drapeau(p, 22)}<b>${esc(p?.nom || '?')}</b></div>
+      <small>${cote}</small>
+      <div class="wf-bataille-n">${fmt(soldats)}</div><small>soldats engagés</small>
+      <div class="wf-bataille-l">${ico('crosshairs')} force × ${nb2(mult)}</div>
+      <div class="wf-bataille-l">${ico(posture[0])} ${posture[1]}</div>
+      <div class="wf-bataille-l neg">${ico('cross')} ${fmt(pertes)} morts</div>
+    </div>`;
+  const postureA = a.posture_att === 0 ? ['hand-fist', 'Attaque'] : ['shield-halved', 'Tient ses positions'];
+  const postureD = a.posture_def === 1 ? ['hand-fist', 'Contre-attaque'] : ['shield-halved', 'Tient ses positions'];
+
+  // ── Ordres de mon camp ──
+  const mesMat = Object.entries(m.materiel || {}).map(([t, n]) => ({ u: uniDef(S, t), n })).filter(x => x.u && (x.u.domaine === 'terre' || x.u.domaine === 'air') && x.n > 0);
+  const ailleurs = {};
+  for (const x of liste) if (x.id !== a.id && x.mat) for (const [t, n] of Object.entries(x.mat)) ailleurs[t] = (ailleurs[t] || 0) + n;
+  const choix = S.bataillesMat?.[a.id];
+  const posture = att
+    ? `<div class="wf-segment plein"><button class="${a.posture_att === 0 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="attaque" data-id="${a.id}">${ico('hand-fist')} Attaquer</button>
+       <button class="${a.posture_att === 1 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="tenir" data-id="${a.id}">${ico('shield-halved')} Tenir</button></div>`
+    : `<div class="wf-segment plein"><button class="${a.posture_def === 0 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="tenir" data-id="${a.id}">${ico('shield-halved')} Tenir</button>
+       <button class="${a.posture_def === 1 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="contre" data-id="${a.id}">${ico('hand-fist')} Contre-attaquer</button></div>`;
+  const auto = !att && (a.auto
+    ? `<p class="wf-aide">${ico('robot')} Défense automatique : ${Math.round((m.part_defense ?? 0.5) * 100)} % de votre réserve, répartie entre les fronts${m.front_prioritaire === a.id ? ' (front prioritaire : x3)' : ''}.</p>`
+    : `<p class="wf-aide">${ico('hand')} Vous commandez ce front à la main. <button class="wf-lien" data-act="front" data-op="auto" data-id="${a.id}">Revenir en automatique</button></p>`);
+  const matTxt = a.mat ? Object.entries(a.mat).filter(([, n]) => n > 0).map(([t, n]) => `${fmt(n)} ${esc((uniDef(S, t)?.nom || t).toLowerCase())}`).join(', ') || 'aucun' : null;
+  const matBloc = choix ? `<div class="wf-bataille-mat">${mesMat.map(x => {
+      const libre = Math.max(0, x.n - (ailleurs[x.u.id] || 0));
+      const v = a.mat?.[x.u.id] ?? 0;
+      return `<label><span>${ico(x.u.icone)} ${esc(x.u.nom)} <small>(${fmt(libre)} dispo.)</small></span><input type="number" min="0" max="${libre}" step="1" value="${Math.min(v, libre)}" id="mat-${a.id}-${x.u.id}" data-garder data-mat="${x.u.id}"></label>`;
+    }).join('') || '<p class="wf-aide">Aucun matériel terrestre ou aérien. Produisez-en dans vos bâtiments militaires.</p>'}
+      <div class="wf-bataille-boutons"><button class="wf-btn petit" data-act="front_materiel" data-id="${a.id}">${ico('check')} Engager</button>
+      <button class="wf-btn petit secondaire" data-act="front" data-op="materiel" data-id="${a.id}">Automatique</button>
+      <button class="wf-btn petit secondaire" data-act="front_mat_choix" data-id="${a.id}">Fermer</button></div></div>`
+    : `<p class="wf-aide">${ico('truck-monster')} Matériel : ${matTxt ? esc(matTxt) : 'réparti automatiquement'} <button class="wf-lien" data-act="front_mat_choix" data-id="${a.id}">choisir</button></p>`;
+  const engages = att ? a.troupes : a.defense;
+  return `<div class="wf-bataille-tete">${ico('explosion')}<b>Bataille</b><span>${duree(Math.max(0, Date.now() / 1000 - a.debut))}</span>
+      <span class="wf-espace"></span>
+      ${liste.length > 1 ? `<button class="wf-btn-ic" data-act="bataille_suivante" title="Bataille suivante (${liste.length})">${ico('arrow-right-arrow-left')}</button>` : ''}
+      <button class="wf-btn-ic" data-act="voir" data-case="${a.front ?? a.vise}" title="Voir le front">${ico('location-crosshairs')}</button>
+      <button class="wf-btn-ic" data-act="bataille_fermer" title="Fermer">${ico('xmark')}</button></div>
+    <div class="wf-bataille-camps">
+      ${camp(pa, 'Attaquant', a.troupes, fa, postureA, a.pertes_att)}
+      <div class="wf-bataille-vs">${ico('explosion')}</div>
+      ${camp(pd, 'Défenseur', a.defense, fd, postureD, a.pertes_def)}
+    </div>
+    <div class="wf-bataille-rapport"><div style="width:${(part * 100).toFixed(1)}%;background:${esc(ca)}"></div><div style="flex:1;background:${esc(cd)}"></div></div>
+    <div class="wf-bataille-etat"><b>${etat}</b><span>${Math.round(part * 100)} % / ${Math.round((1 - part) * 100)} %</span></div>
+    ${courbeRapport(a.serie, ca, cd)}
+    <div class="wf-bataille-front">${ico('flag')} ${a.prises} case${a.prises > 1 ? 's' : ''} prise${a.prises > 1 ? 's' : ''}${a.reprises ? ` · ${a.reprises} reprise${a.reprises > 1 ? 's' : ''}` : ''} · terrain du front : défense × ${nb2(terrain)}</div>
+    <div class="wf-bataille-ordres">
+      ${posture}
+      <div class="wf-form ligne"><input type="number" id="front-n-${a.id}" data-garder min="1" step="50" value="${Math.max(50, Math.round((m.troupes || 0) * 0.25 / 50) * 50)}">
+        <button class="wf-btn petit" data-act="front_n" data-op="renfort" data-id="${a.id}" title="Depuis votre réserve (${fmt(m.troupes)})">${ico('plus')} Envoyer</button>
+        <button class="wf-btn petit secondaire" data-act="front_n" data-op="retrait" data-id="${a.id}" ${engages < 1 ? 'disabled' : ''}>${ico('minus')} Retirer</button></div>
+      ${auto || ''}
+      ${!att ? `<label class="wf-case-a-cocher"><input type="checkbox" data-act="front" data-op="priorite" data-id="${a.id}" ${m.front_prioritaire === a.id ? 'checked' : ''}> Front prioritaire (reçoit le plus de renforts)</label>` : ''}
+      ${matBloc}
+    </div>`;
+}
+
+function blocDefense(S) {
+  const m = S.moi;
+  const part = Math.round((m.part_defense ?? 0.5) * 100);
+  const liste = batailles(S);
+  return `${titre('Défense et batailles', 'explosion', `<small>${liste.length} en cours</small>`)}
+  <p class="wf-aide">Quand on vous attaque, une part de votre réserve part défendre automatiquement, <b>même quand vous n'êtes pas connecté</b>. En ligne, ouvrez une bataille pour choisir vos soldats, votre matériel et votre posture.</p>
+  <div class="wf-form">
+    <label>Défense automatique : <b id="def-part-val">${part} %</b> de la réserve
+      <input type="range" id="def-part" data-garder min="0" max="100" step="5" value="${part}"></label>
+    <button class="wf-btn petit" data-act="defense_part">${ico('check')} Appliquer</button>
+  </div>
+  <div class="wf-liste">${liste.map(a => {
+    const att = a.de === m.id;
+    const autre = S.pays.get(att ? a.cible : a.de);
+    const [sa, sd] = a.forces || [0, 0];
+    const part = sa + sd > 0 ? sa / (sa + sd) : 0.5;
+    const moi = att ? part : 1 - part;
+    return `<div class="wf-ligne cliquable" data-act="bataille_ouvrir" data-id="${a.id}">
+      <span class="wf-ligne-ic">${ico(att ? 'hand-fist' : 'shield-halved')}</span>
+      <div class="wf-ligne-corps"><div class="wf-ligne-titre">${att ? 'Offensive contre' : 'Défense contre'} ${esc(autre?.nom || '?')}</div>
+      <div class="wf-ligne-sous">${fmt(att ? a.troupes : a.defense)} de vos soldats contre ${fmt(att ? a.defense : a.troupes)} · rapport ${Math.round(moi * 100)} %</div>
+      ${barre(moi, moi < 0.5 ? 'rouge' : '')}</div></div>`;
+  }).join('') || vide('Aucune bataille en cours.', 'dove')}</div>`;
+}
+
 function panneauArmee(S) {
   const m = S.moi;
   if (!m) return vide('Fondez d\'abord votre nation.', 'flag');
@@ -606,6 +728,8 @@ function panneauArmee(S) {
   ${titre('Missiles et bombes', 'rocket', `<small>${fmt(missiles.reduce((a, x) => a + x.n, 0))}</small>`)}
   <div class="wf-liste">${missiles.map(ligneMat).join('') || vide('Aucun missile. Produisez-en au silo ou achetez-en au marché.', 'rocket')}</div>
   <p class="wf-note">${ico('circle-info')} Un missile part d'un <b>silo</b> à portée, ou d'un <b>bombardier</b> qui l'emporte depuis une base aérienne (rayon du bombardier + portée du missile). Pour tirer : cliquez sur une case d'un pays en guerre avec vous, puis « Frappes ».</p>
+
+  ${blocDefense(S)}
 
   ${titre('Offensives', 'flag', `<small>${(S.attaques || []).filter(a => a.de === m.id).length}</small>`)}
   <p class="wf-note">${ico('circle-info')} <b>Clic droit sur une case</b> : vous y envoyez ${Math.round(S.ratio * 100)} % de vos soldats (terre neutre : votre pays s'agrandit ; ennemi en guerre : vous l'envahissez ; côte lointaine : débarquement).</p>
@@ -1188,6 +1312,8 @@ function panneauAide(S) {
   <p>Quatre branches (militaire, économie, diplomatie, industrie) débloquent bâtiments, unités et bonus. Les branches se croisent : les chars demandent la sidérurgie, les missiles l'aérospatiale, le nucléaire militaire le nucléaire civil.</p>
   <h3>${ico('person-military-rifle')} Une seule armée : soldats et matériel</h3>
   <p>Vos <b>soldats</b> sont des habitants formés à la caserne. <b>Clic droit</b> sur une case : une part de vos soldats y part (terre neutre : annexion ; pays en guerre : invasion ; côte : débarquement). Relief et <b>fortifications</b> avantagent le défenseur. Le <b>matériel</b> (chars, artillerie, avions, navires) se produit dans les bâtiments militaires ou s'achète au marché : il multiplie la force de vos soldats en attaque et en défense, s'ils sont assez nombreux pour l'équiper. Un soldat tué est un habitant en moins.</p>
+  <h3>${ico('explosion')} Batailles</h3>
+  <p>Attaquer une nation ouvre une <b>bataille</b> : chaque camp y engage des soldats, les pertes tombent chaque seconde selon la force des deux camps (soldats, matériel, produits), et le front avance ou recule case par case. Celui qui <b>tient</b> ses positions profite du terrain et des forts ; celui qui <b>attaque</b> (ou contre-attaque) fait bouger le front. Quand on vous attaque, une part de votre réserve (50 % par défaut, réglable dans Armée) part défendre <b>automatiquement</b>, même hors ligne. En ligne, la fenêtre de bataille s'ouvre : envoyez ou retirez des soldats, engagez votre matériel, changez de posture, choisissez un front prioritaire. Les révoltes sont aussi matées automatiquement si vous ne faites rien.</p>
   <h3>${ico('jet-fighter')} Aviation, marine et missiles</h3>
   <p>Les <b>avions</b> partent en <b>raid</b> depuis votre base aérienne la plus proche (clic sur une case ennemie, « Frappes ») ; batteries sol-air et chasseurs ennemis les abattent. Les <b>navires</b> allongent la portée des débarquements. Les <b>missiles</b> partent d'un silo à portée, ou d'un <b>bombardier</b> qui les emporte depuis une base aérienne ; les batteries sol-air peuvent les intercepter.</p>
   <h3>${ico('radiation')} Le nucléaire</h3>
@@ -1894,7 +2020,10 @@ function panneauPopulation(S) {
       </div>
       <p class="wf-aide">Les rebelles se battent chez eux : il faut plus de <b>${nb(Math.ceil(r.rebelles * 1.15))}</b> soldats pour l'emporter. ${besoin > 0 ? `Il en manque environ <b>${nb(besoin)}</b>.` : 'Vos forces suffisent : le combat est en cours.'}</p>
       <div class="wf-form ligne"><input type="number" id="rev-${r.id}" data-garder min="10" step="10" value="${defaut}">
-        <button class="wf-btn" data-act="reprimer" data-id="${r.id}">${ico('shield-halved')} Rétablir l'ordre</button></div>
+        <button class="wf-btn" data-act="reprimer" data-id="${r.id}">${ico('shield-halved')} Envoyer</button>
+        <button class="wf-btn secondaire" data-act="revolte_retrait" data-id="${r.id}" ${(r.forces || 0) < 1 ? 'disabled' : ''}>${ico('minus')} Retirer</button></div>
+      <p class="wf-aide">${r.auto !== false ? `${ico('robot')} Répression automatique : si vous ne faites rien, l'armée envoie d'elle-même de quoi l'emporter (au bout d'une minute), même hors ligne.`
+        : `${ico('hand')} Vous commandez la répression à la main. <button class="wf-lien" data-act="revolte_auto" data-id="${r.id}">Revenir en automatique</button>`}</p>
     </div>`;
   }).join('');
 
