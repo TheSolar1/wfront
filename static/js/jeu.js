@@ -9,6 +9,8 @@ import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, r
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
 import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue, TACTILE, geste } from './langue.js';
 import { nbNavires } from './commandement.js';
+import { chargerFiche } from './gazette.js';
+import { ambiance, reglerSons, son, sonEffet } from './sons.js';
 import { suzerainDe, conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
@@ -23,6 +25,7 @@ const S = {
   selCase: null, selArmee: null, prodCase: null, ordre: null,
   panneau: null, brancheRecherche: 'militaire', categorie: 'global', filtreJournal: 'tout', canal: 'global',
   nonLus: { journal: 0, chat: 0 }, pret: false,
+  gazette: null, gazetteNum: 0, fiche: null, ami: null,
 };
 window.WF = S; // pratique pour le debogage depuis la console
 
@@ -159,6 +162,7 @@ function recevoirEtat(e) {
     S.diplo = e.publics.diplo || {};
     S.semaine = e.publics.semaine || {};
     S.blocus = e.publics.blocus || [];
+    nouveauJournal(e.publics.gazette || 0, premier);
     S.carte.majPublics(e.publics);
   }
   const avant = S.moi;
@@ -182,6 +186,8 @@ function recevoirEtat(e) {
   S.carte.setMoi(S.moi ? S.moi.id : null);
   S.carte.setRelations(S.relations);
   S.carte.majEtat(e);
+  if (!premier) for (const f of e.effets || []) sonEffet(f.genre, forceSon(f.case));
+  ambiance(Object.values(S.relations).some(r => r.etat === 'guerre'));
   majTroupes();
   surveillerBatailles();
   majBataille();
@@ -197,7 +203,8 @@ function recevoirEtat(e) {
         const [ic] = ICONES_EVT[ev.genre] || ['circle-info'];
         toast(ev.texte, ev.genre === 'alerte' || ev.genre === 'nucleaire' || ev.genre === 'guerre' ? 'alerte' : ev.genre === 'victoire' ? 'ok' : 'info', ic, ev.case);
       }
-      if (ev.attaque) notifierAttaque(ev);
+      if (ev.attaque) { notifierAttaque(ev); son('alerte'); }
+      else if (ev.pays != null && ['construction', 'recherche', 'victoire'].includes(ev.genre)) son(ev.genre);
     }
   }
   if (S.evenements.length > 400) S.evenements.splice(0, S.evenements.length - 400);
@@ -225,8 +232,10 @@ function recevoirEtat(e) {
       else if (!S.moi.elimine) setTimeout(rapportAbsence, 900);
     } else if (!sessionStorage.getItem('wf-fondation-vue')) {
       // Pas encore de pays : choix du pays (ou fondation sur carte aleatoire).
-      ouvrirFondation();
+      chargerAmi().then(ouvrirFondation);
     }
+    const ou = new URLSearchParams(location.search).get('case');
+    if (ou && S.moi) S.carte.centrerSur(Math.min(S.g.l * S.g.h - 1, Math.max(0, +ou || 0)), 30);
   }
   if (S.moi && S.moi.elimine && (!avant || !avant.elimine)) ouvrirAneantie();
 }
@@ -322,7 +331,7 @@ const MENU = [
   // Recherche : plans au marché. Journal : notifications.
   ['carte', 'Carte du monde', 'earth-europe'], ['pays', 'Mon pays', 'landmark-flag'], ['strategie', 'Stratégie', 'chess'], ['population', 'Population', 'people-group'], ['recherche', 'Recherche', 'flask'], ['fabrication', 'Usines', 'industry'],
   ['armee', 'Armée', 'person-military-rifle'], ['diplomatie', 'Diplomatie', 'building-columns'], ['blocs', 'Alliances', 'handshake'], ['marche', 'Marché', 'store'],
-  ['classement', 'Classement', 'trophy'], ['chat', 'Messages', 'comments'], ['aide', 'Guide', 'book-open'],
+  ['classement', 'Classement', 'trophy'], ['gazette', 'Le Front', 'newspaper'], ['chat', 'Messages', 'comments'], ['aide', 'Guide', 'book-open'],
   ['parametres', 'Paramètres', 'gear'],
 ];
 
@@ -340,6 +349,7 @@ function majMenu() {
   const badge = (id, n) => { const b = document.querySelector(`[data-badge="${id}"]`); if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; } };
   badge('journal', S.nonLus.journal);
   badge('chat', S.nonLus.chat);
+  badge('gazette', S.gazetteNum > (S.params.gazetteLue || 0) ? 1 : 0);
   const props = S.moi ? S.propositions.filter(p => p.a === S.moi.id).length : 0;
   badge('diplomatie', props + (S.moi && S.diplo?.resolution && !S.diplo.resolution.votes[S.moi.id] ? 1 : 0));
   badge('strategie', S.moi ? conseils(S).filter(c => c.act === 'decision_voir' || c.act === 'mission_prime').length : 0);
@@ -362,6 +372,7 @@ function ouvrirPanneau(id, opts = {}) {
     S.panneau = id;
     corps.classList.toggle('wf-panneau-large', id === 'fabrication' || id === 'recherche');
     if (id === 'journal') S.nonLus.journal = 0;
+    if (id === 'gazette') { S.gazettePage = 0; S.params.gazetteLue = S.gazetteNum; sauverParams(); chargerGazette(); }
     if (id === 'chat') { S.nonLus.chat = 0; if (opts.canal) S.canal = opts.canal; }
     corps.classList.add('wf-panneau-ouvert');
     const p = PANNEAUX[id];
@@ -1101,10 +1112,88 @@ function notifierAttaque(ev, essai = false) {
   if (!S.params.notifAttaque || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   if (!essai && (!document.hidden || Date.now() - derniereNotif < 15000)) return;
   derniereNotif = Date.now();
+  // Android : seulement par le service worker (utilise si l'alerte jeu ferme est active).
+  if (TACTILE && navigator.serviceWorker) {
+    navigator.serviceWorker.getRegistration().then(r => r?.showNotification(`WFront${S.moi ? ' · ' + S.moi.nom : ''} : on vous attaque !`, { body: ev.texte, icon: 'static/img/alerte-192.png', badge: 'static/img/badge-96.png', tag: 'wf-attaque', renotify: true, data: { case: ev.case } })).catch(() => {});
+    return;
+  }
   try {
     const n = new Notification(`WFront${S.moi ? ' · ' + S.moi.nom : ''} : on vous attaque !`, { body: ev.texte, icon: 'static/img/wfront.svg', tag: 'wf-attaque', renotify: true });
     n.onclick = () => { window.focus(); if (ev.case != null) S.carte.centrerSur(ev.case, 30); n.close(); };
   } catch (x) {}
+}
+
+// ── Alertes jeu ferme (Web Push, service worker sw.js) ──
+const versOctets = b => Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const poster = (url, corps) => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps || {}) });
+async function activerPush() {
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  const cle = versOctets((await (await fetch('api/push', { cache: 'no-store' })).json()).cle);
+  let abo = await reg.pushManager.getSubscription();
+  // Abonnement pris avec une ancienne cle du serveur : a refaire.
+  const memeCle = abo?.options?.applicationServerKey && new Uint8Array(abo.options.applicationServerKey).join() === cle.join();
+  if (abo && !memeCle) { await abo.unsubscribe(); abo = null; }
+  abo ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle });
+  const j = abo.toJSON();
+  const r = await poster('api/push', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, langue: LANGUE });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erreur || '');
+}
+async function couperPush() {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const abo = await reg?.pushManager.getSubscription();
+  if (!abo) return;
+  await poster('api/push/retirer', { endpoint: abo.endpoint }).catch(() => {});
+  await abo.unsubscribe();
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data?.voir != null && S.carte) S.carte.centrerSur(+e.data.voir, 30); });
+  // Renouvelle l'abonnement a chaque visite (compte ou langue changes).
+  if (S.params.push && typeof Notification !== 'undefined' && Notification.permission === 'granted') activerPush().catch(() => {});
+}
+
+// ── Sons (sons.js) : force selon la distance a la camera ──
+reglerSons(S.params.sons);
+function forceSon(i) {
+  const [x, z] = S.carte.pos(i), c = S.carte.cam;
+  return Math.max(0, 1 - Math.hypot(x - c.x, z - c.z) / (30 + c.d * 1.4)) * Math.min(1, 40 / Math.max(20, c.d));
+}
+function optionSon(k, v) { S.params.sons = { ...S.params.sons, [k]: v }; sauverParams(); reglerSons(S.params.sons); majBoutonSon(); }
+function majBoutonSon() {
+  const b = $('#wf-son'), on = S.params.sons?.tout !== false;
+  if (b) { b.innerHTML = ico(on ? 'volume-high' : 'volume-xmark'); b.title = on ? 'Couper le son' : 'Remettre le son'; b.setAttribute('aria-label', b.title); }
+}
+majBoutonSon();
+$('#wf-son')?.addEventListener('click', () => { optionSon('tout', S.params.sons?.tout === false); if (S.panneau === 'parametres') majPanneau(true); });
+
+// ── Le Front : un numero par jour ──
+function nouveauJournal(n, premier) {
+  if (n === S.gazetteNum) return;
+  const change = !premier && S.gazetteNum;
+  S.gazetteNum = n;
+  if (S.panneau === 'gazette') { S.params.gazetteLue = n; sauverParams(); chargerGazette(); }
+  else if (change) { toast('Le Front du jour est paru.', 'info', 'newspaper'); son('journal'); }
+}
+async function chargerGazette() {
+  try { S.gazette = await (await fetch('api/gazette', { cache: 'no-store' })).json(); } catch { S.gazette ||= { editions: [], prochaine: 0 }; }
+  majPanneau(true);
+}
+
+// ── Invitation : code garde par la page d'accueil (/?ami=CODE) ──
+async function chargerAmi() {
+  let code = null;
+  try { code = localStorage.getItem('wf-ami'); } catch {}
+  if (!code) return;
+  try {
+    const r = await fetch('api/ami/' + encodeURIComponent(code), { cache: 'no-store' });
+    if (r.ok) { S.ami = { code, ...await r.json() }; S.ami.nom = tr(S.ami.nom); }
+    else if (r.status === 404) localStorage.removeItem('wf-ami');
+  } catch {}
+}
+/** Distance (en cases) entre la capitale d'un vrai pays et celle de l'ami. */
+function loinDeLAmi(p) {
+  const l = S.g.l, a = S.ami.capitale, b = p.capitale;
+  return b == null ? 1e9 : Math.hypot(a % l - b % l, Math.floor(a / l) - Math.floor(b / l));
 }
 
 // ── Mise a jour depuis GitHub (panneau d'administration) ──
@@ -1371,15 +1460,26 @@ function ouvrirChoixPays(refonder = false) {
   const d = S.defs;
   const couleur = d.couleurs[Math.floor(Math.random() * d.couleurs.length)];
   const liste = [...S.reel.pays].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  const libres = liste.filter(p => !dirigeant(p.k)).length;
+  // Pays entierement occupes par d'autres nations : plus rien a prendre.
+  const terres = new Array(256).fill(0);
+  S.reel.regions.forEach((k, i) => { if (k && S.carte.proprio[i] < 0) terres[k]++; });
+  const occupe = p => !terres[p.k];
+  const libres = liste.filter(p => !dirigeant(p.k) && !occupe(p)).length;
+  const ami = !refonder && S.ami;
+  const voisins = new Set();
+  if (ami) {
+    liste.sort((a, b) => loinDeLAmi(a) - loinDeLAmi(b));
+    liste.filter(p => !dirigeant(p.k) && !occupe(p)).slice(0, 5).forEach(p => voisins.add(p.k));
+  }
   modale(`<div class="wf-modale-tete">${ico('earth-europe')}<div><h2>${refonder ? 'Reprendre un pays' : 'Choisissez votre pays'}</h2><p>Vous dirigez un vrai pays et tout son territoire, outre-mer compris, face aux autres joueurs. Un pays déjà dirigé ne peut pas être pris. ${libres} pays libres sur ${liste.length}. Les ressources sont celles du vrai pays : pétrole, minerais (fer, charbon, cuivre), uranium et minéraux rares (terres rares, or, cobalt, lithium).</p></div></div>
+    ${ami ? `<div class="wf-ami">${ico('user-plus')}<div><b>${esc(ami.joueur)} vous invite.</b> Les pays libres les plus proches de ${esc(ami.nom)} sont en tête de liste. En arrivant, vous recevez ${fmt(ami.bonus[0])} crédits, ${fmt(ami.bonus[1])} minerais et ${ami.bonus[2]} d'influence.</div></div>` : ''}
     <div class="wf-form">
       <div class="wf-pays-outils"><input id="f-recherche" placeholder="Rechercher un pays (ex. : France, Japon…)" autocomplete="off">
-        <select id="f-tri" aria-label="Trier les pays"><option value="nom">Trier par nom</option><option value="cases">Les plus grands</option><option value="0">Le plus de pétrole</option><option value="1">Le plus de minerais</option><option value="2">Le plus d'uranium</option><option value="3">Le plus de minéraux rares</option></select></div>
+        <select id="f-tri" aria-label="Trier les pays">${ami ? '<option value="ami">Près de votre ami</option>' : ''}<option value="nom">Trier par nom</option><option value="cases">Les plus grands</option><option value="0">Le plus de pétrole</option><option value="1">Le plus de minerais</option><option value="2">Le plus d'uranium</option><option value="3">Le plus de minéraux rares</option></select></div>
       <div class="wf-pays-liste" id="f-liste">${liste.map(p => {
-        const chef = dirigeant(p.k);
-        return `<button class="wf-pays-choix ${chef ? 'pris' : ''}" data-act="choisir_pays" data-k="${p.k}" data-nom="${esc(p.nom.toLowerCase())}" ${chef ? 'disabled' : ''}>
-          <b>${esc(p.nom)}</b><small>${chef ? `Dirigé par ${esc(chef.joueur)}` : `${p.cases} cases`}</small>
+        const chef = dirigeant(p.k), pris = chef || occupe(p);
+        return `<button class="wf-pays-choix ${pris ? 'pris' : ''}" data-act="choisir_pays" data-k="${p.k}" data-nom="${esc(p.nom.toLowerCase())}" ${pris ? 'disabled' : ''}>
+          <b>${esc(p.nom)}</b><small>${chef ? `Dirigé par ${esc(chef.joueur)}` : pris ? 'Territoire occupé' : `${p.cases} cases`}${voisins.has(p.k) ? ' · <b>près de votre ami</b>' : ''}</small>
           <span class="wf-gis-ligne">${gisementsHtml(p)}</span></button>`;
       }).join('')}</div>
       <input type="hidden" id="f-pays" value="">
@@ -1399,7 +1499,7 @@ function ouvrirChoixPays(refonder = false) {
     <button class="wf-btn" data-act="${refonder ? 'refonder' : 'rejoindre'}">${ico('flag')} Prendre ce pays</button></div>`, { large: true });
   $('#f-tri').addEventListener('change', e => {
     const t = e.target.value, l = $('#f-liste');
-    const cle = p => t === 'nom' ? 0 : t === 'cases' ? -p.cases : -(p.gisements?.[+t] || 0);
+    const cle = p => t === 'nom' ? 0 : t === 'ami' ? loinDeLAmi(p) : t === 'cases' ? -p.cases : -(p.gisements?.[+t] || 0);
     const tries = [...l.children].sort((a, b) => {
       const pa = S.reel.parK.get(+a.dataset.k), pb = S.reel.parK.get(+b.dataset.k);
       return cle(pa) - cle(pb) || pa.nom.localeCompare(pb.nom, 'fr');
@@ -1494,8 +1594,10 @@ const ACTIONS = {
   },
   rejoindre: async () => {
     if (S.reel && !val('f-pays')) { toast('Choisissez d\'abord un pays dans la liste.', 'err'); return; }
-    const r = await agir('rejoindre', { nom: val('f-nom'), devise: val('f-devise'), couleur: val('f-couleur'), embleme: val('f-embleme'), spe: val('f-spe'), pays_reel: +val('f-pays') || undefined });
+    const r = await agir('rejoindre', { nom: val('f-nom'), devise: val('f-devise'), couleur: val('f-couleur'), embleme: val('f-embleme'), spe: val('f-spe'), pays_reel: +val('f-pays') || undefined, ami: S.ami?.code });
     if (r.ok) {
+      S.ami = null;
+      try { localStorage.removeItem('wf-ami'); } catch {}
       fermerModale();
       setTimeout(() => { if (S.moi) S.carte.centrerSur(S.moi.capitale, 30); lancerTuto(); }, 600);
     }
@@ -1584,8 +1686,39 @@ const ACTIONS = {
     if (voulu && !S.params.notifAttaque) toast('Notifications refusées par le navigateur.', 'alerte', 'bell-slash');
     majPanneau(true);
   },
+  notif_ferme: async (d, el) => {
+    const voulu = el.checked;
+    if (voulu && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (x) {} }
+    S.params.push = false;
+    if (voulu && Notification.permission !== 'granted') toast('Notifications refusées par le navigateur.', 'alerte', 'bell-slash');
+    else try {
+      if (voulu) { await activerPush(); S.params.push = true; toast('Alertes activées sur cet appareil.', 'ok', 'bell'); } else await couperPush();
+    } catch (x) { toast('Impossible d\'activer les alertes jeu fermé sur ce navigateur.', 'err'); }
+    sauverParams();
+    majPanneau(true);
+  },
+  son_option: (d, el) => { optionSon(d.k, el.checked); majPanneau(true); },
+  son_essai: () => { son('construction'); setTimeout(() => son('explosion', 0.8), 1500); setTimeout(() => son('alerte'), 2900); },
+  gazette_page: d => { S.gazettePage = +d.k; majPanneau(true); $('#wf-panneau-corps').scrollTop = 0; },
+  fiche: async d => {
+    const id = +d.pays;
+    S.fiche = { id };
+    ouvrirPanneau('fiche', { garder: true });
+    const [f, moi] = await Promise.all([chargerFiche(id), S.moi && S.moi.id !== id ? chargerFiche(S.moi.id) : null]);
+    if (S.fiche?.id !== id) return;
+    S.fiche = f ? { id, d: f, moi } : { id, erreur: true };
+    majPanneau(true);
+  },
+  copier: async d => {
+    try { await navigator.clipboard.writeText(d.texte); toast('Lien copié.', 'ok', 'link'); }
+    catch { toast('Copie impossible : sélectionnez le lien à la main.', 'err'); }
+  },
+  partager: async d => {
+    if (TACTILE && navigator.share) { try { await navigator.share({ title: 'WFront', text: 'Viens jouer à WFront avec moi !', url: d.texte }); } catch {} return; }
+    ACTIONS.copier(d);
+  },
   langue: d => { if (d.langue !== LANGUE) choisirLangue(d.langue); },
-  notif_essai: () => notifierAttaque({ texte: 'Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.', case: S.moi ? S.moi.capitale : null }, true),
+  notif_essai: () => S.params.push ? poster('api/push/essai').then(r => toast(r.ok ? 'Notification envoyée : elle arrive dans quelques secondes.' : 'Envoi impossible.', r.ok ? 'ok' : 'err')).catch(() => {}) : notifierAttaque({ texte: 'Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.', case: S.moi ? S.moi.capitale : null }, true),
   natalite: () => agir('natalite', { prime: +val('pop-prime') || 0 }),
   tva: () => agir('tva', { taux: (+val('tva-taux') || 0) / 100 }),
   pop_qte: d => { const i = document.getElementById(d.champ); if (i) i.value = d.v; },
@@ -1863,6 +1996,7 @@ document.addEventListener('input', e => {
     const a = document.getElementById('tva-apercu'); if (a) a.innerHTML = apercuTva(S, v);
     return;
   }
+  if (e.target.id === 'son-volume' || e.target.id === 'son-volMusique') { optionSon(e.target.id.slice(4), +e.target.value); return; }
   if (e.target.id !== 'pop-prime') return;
   const v = +e.target.value;
   const o = document.getElementById('pop-prime-val');

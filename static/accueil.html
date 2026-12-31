@@ -46,6 +46,7 @@
   </div>
 
   <div class="content-area wf-accueil-contenu">
+    <div class="wf-ami" id="wf-ami" hidden><i class="ico" style="--ic:url('__P__/static/img/solid/user-plus.svg')"></i><div><b id="wf-ami-nom"></b> <span>vous invite à jouer à WFront. Prenez un pays près du sien : un petit bonus vous attend tous les deux.</span></div></div>
     <section class="welcome-section wf-hero">
       <div>
         <div class="wf-hero-badge"><i class="ico" style="--ic:url('__P__/static/img/solid/helmet-safety.svg')"></i> En développement</div>
@@ -135,6 +136,16 @@
       }
       maj();
       setInterval(maj, 15000);
+      // Lien d'invitation (/?ami=CODE) : garde jusqu'au choix du pays.
+      var ami = (new URLSearchParams(location.search).get('ami') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+      if (ami) {
+        try { localStorage.setItem('wf-ami', ami); } catch (x) {}
+        fetch('api/ami/' + ami).then(function (r) { return r.ok ? r.json() : null; }).then(function (a) {
+          if (!a) return;
+          document.getElementById('wf-ami-nom').textContent = a.joueur;
+          document.getElementById('wf-ami').hidden = false;
+        }).catch(function () {});
+      }
     })();
   </script>
 </body>

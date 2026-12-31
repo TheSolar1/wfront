@@ -26,8 +26,12 @@ base64        = "0.22"
 # Cles d'acces (passkeys) de l'administration : verification des
 # signatures ES256 / RS256 et des empreintes SHA-256.
 sha2 = "0.10"
-p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "ecdh"] }
 rsa  = { version = "0.9", features = ["sha2"] }
+
+# Alertes jeu ferme (Web Push) : chiffrement des messages.
+aes-gcm = "0.10"
+hkdf    = "0.12"
 
 # Mode "vex" (optionnel) : lecture directe des sessions d'un seul nœud.
 mysql = { version = "28.0.0", default-features = false, features = ["rustls-tls"] }

@@ -8,6 +8,9 @@
 import { blocGeneraux, blocReseau, blocSatellites, blocusDe, generalBataille, menuFlotte, nbNavires } from './commandement.js';
 import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
 import { LANGUE, tr, TACTILE } from './langue.js';
+import { courbes } from './graphes.js';
+import { blocInvitation, panneauFiche, panneauGazette } from './gazette.js';
+import { DEFAUT as SONS } from './sons.js';
 import { allies as memeCamp, panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Paix', guerre: 'Guerre', pna: 'Pacte de non-agression' };
@@ -208,6 +211,10 @@ function panneauPays(S) {
     <div class="wf-stat"><b>${m.stats.missiles_lances}</b><span>Missiles lancés</span></div>
     <div class="wf-stat"><b>${m.stats.frappes_nucleaires}</b><span>Frappes nucléaires</span></div>
   </div>
+
+  <div class="wf-boutons"><button class="wf-btn petit secondaire" data-act="fiche" data-pays="${m.id}">${ico('id-card')} Ma page publique : courbes, médailles, guerres</button></div>
+
+  ${blocInvitation(S)}
 
   ${titre('Profil de la nation', 'pen')}
   <div class="wf-form">
@@ -437,6 +444,7 @@ export function menuDiplomatie(S, p) {
   if (rel !== 'guerre' && !accord && !emb) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="commerce" ${envoyee('commerce') ? 'disabled' : ''}>${ico('handshake')} ${envoyee('commerce') ? 'Accord proposé' : 'Accord commercial'}</button>`);
   if (!allies) b.push(`<button class="wf-btn petit secondaire" data-act="embargo" data-pays="${p.id}">${ico('ban')} ${emb ? 'Lever l\'embargo' : 'Embargo'}</button>`);
   b.push(`<button class="wf-btn petit secondaire" data-act="aide_form" data-pays="${p.id}">${ico('box-open')} Envoyer une aide</button>`);
+  b.push(`<button class="wf-btn petit secondaire" data-act="fiche" data-pays="${p.id}">${ico('id-card')} Page publique</button>`);
   return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('handshake')} Diplomatie avec ${esc(p.nom)}</div>
     ${profilStrategique(S, p)}
     ${recue.map(x => `<div class="wf-insp-ligne">${ico('envelope')} ${esc(p.nom)} ${texteProposition(x)}
@@ -1349,7 +1357,7 @@ function panneauClassement(S) {
     lignes = Object.entries(sem.progres || {}).map(([id, v]) => ({ p: S.pays.get(+id), v })).filter(x => x.p)
       .sort((a, b) => b.v - a.v).map((x, k) => `
       <tr class="${S.moi && x.p.id === S.moi.id ? 'moi' : ''}"><td class="rang">${x.v > 0 ? rang(k) : k + 1}</td>
-      <td>${drapeau(x.p, 22)} ${esc(x.p.nom)}</td><td>${joueurDe(x.p)}</td>
+      <td>${lienPays(x.p)}</td><td>${joueurDe(x.p)}</td>
       <td class="num"><b class="${x.v > 0 ? 'pos' : x.v < 0 ? 'neg' : ''}">${x.v > 0 ? '+' : ''}${fmt(x.v, 1)} %</b></td></tr>`);
   } else if (cat === 'blocs') {
     lignes = [...S.blocs.values()].map(b => ({ b, v: scoreBloc(S, b) })).sort((a, b) => b.v - a.v).map((x, k) => `
@@ -1360,7 +1368,7 @@ function panneauClassement(S) {
     lignes = S.classement.map(c => ({ p: S.pays.get(c.id), v: c.scores[cat] })).filter(x => x.p)
       .sort((a, b) => b.v - a.v).map((x, k) => `
       <tr class="${S.moi && x.p.id === S.moi.id ? 'moi' : ''}"><td class="rang">${rang(k)}</td>
-      <td>${drapeau(x.p, 22)} ${esc(x.p.nom)}</td><td>${joueurDe(x.p)}</td>
+      <td>${lienPays(x.p)}</td><td>${joueurDe(x.p)}</td>
       <td class="num"><b>${cat === 'population' ? fmtPop(x.v) : fmt(x.v)}</b></td></tr>`);
   }
   return `<div class="wf-onglets petits">${[CATEGORIES[0], SEMAINE, ...CATEGORIES.slice(1)].map(([id, nom, ic]) => `<button class="${id === cat ? 'actif' : ''}" data-act="categorie" data-cat="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>
@@ -1369,6 +1377,11 @@ function panneauClassement(S) {
   <tbody>${lignes.join('') || '<tr><td colspan="4">Aucune donnée.</td></tr>'}</tbody></table>
   ${cat === 'semaine' && sem.podiums?.length ? titre('Podiums précédents', 'trophy') + `<div class="wf-liste">${sem.podiums.map(x => `<div class="wf-ligne"><div class="wf-ligne-corps"><div class="wf-ligne-sous">Semaine du ${new Date(x.debut * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}</div>
     ${x.rangs.map((r, k) => `<div>${rang(k)} ${esc(r[0])} <small>+${fmt(r[2], 1)} %</small></div>`).join('')}</div></div>`).join('')}</div>` : ''}`;
+}
+
+/** Nom d'un pays qui ouvre sa fiche publique. */
+function lienPays(p) {
+  return `<button class="wf-lien-pays" data-act="fiche" data-pays="${p.id}" title="Voir sa page publique">${drapeau(p, 22)} ${esc(p.nom)}</button>`;
 }
 
 function rang(k) {
@@ -1394,7 +1407,8 @@ function panneauJournal(S) {
     if (f === 'militaire') return ['militaire', 'victoire', 'guerre', 'nucleaire'].includes(e.genre);
     return e.genre === f;
   });
-  return `<div class="wf-onglets petits">${filtres.map(([id, nom]) => `<button class="${id === f ? 'actif' : ''}" data-act="filtre_journal" data-f="${id}">${nom}</button>`).join('')}</div>
+  return `<button class="wf-lien" data-act="ouvrir" data-panneau="gazette">${ico('newspaper')} Lire Le Front, le journal du monde</button>
+  <div class="wf-onglets petits">${filtres.map(([id, nom]) => `<button class="${id === f ? 'actif' : ''}" data-act="filtre_journal" data-f="${id}">${nom}</button>`).join('')}</div>
   <div class="wf-journal">${liste.map(e => {
     const [ic, cls] = ICONES_EVT[e.genre] || ['circle-info', ''];
     return `<div class="wf-evt ${cls} ${e.pays == null ? 'monde' : ''}">
@@ -1463,6 +1477,14 @@ function panneauAide(S) {
   <h3>${ico('rocket')} Missiles et lanceurs</h3>
   <p>Plus de vingt missiles réels, chacun avec son prix, sa portée et ses lanceurs : <b>tactiques</b> (GMLRS, ATACMS, Iskander-M), de <b>croisière</b> (Tomahawk, SCALP-EG, Kalibr, Kh-101), <b>antinavires</b> (Exocet, Harpoon, Oniks, BrahMos : ils coulent les navires ennemis près des côtes), <b>balistiques</b> (DF-21, DF-26), <b>intercontinentaux</b> (Minuteman III, RS-24 Yars, Trident II, M51) et <b>hypersoniques</b> (Kinjal, Zircon, DF-17, Avangard). Ils partent d'un <b>silo</b>, d'une <b>batterie côtière</b>, d'un <b>navire</b> ou d'un <b>sous-marin</b> (depuis un chantier naval), d'un <b>avion</b> (depuis une base aérienne) ou d'un <b>lanceur mobile</b> (HIMARS, Iskander, TEL stratégique) qu'il faut déployer sur une de vos cases : quelques minutes d'installation, et il est détruit si sa case tombe ou est frappée. Au tir, choisissez l'<b>ogive</b> : conventionnelle, sous-munitions (zone large, contre les troupes), pénétrante (bâtiments, silos, lanceurs), thermobarique (troupes et population), ou nucléaire.</p>
   <p>Pour vous défendre, produisez des <b>intercepteurs</b> : Tamir (Dôme de fer), Patriot PAC-3, Aster 30 et S-400 dans vos batteries sol-air, THAAD et GBI dans un site antimissile, SM-3 sur vos navires. Ils partent seuls quand un missile vise une zone qu'ils couvrent, avec deux tirs au plus par missile. Chacun est bon contre certaines classes : rien n'arrête vraiment un hypersonique.</p>
+  <h3>${ico('newspaper')} Le Front, le journal du monde</h3>
+  <p>Un numéro paraît chaque matin (menu <b>Le Front</b>) : guerres, records, scandales, grands projets… Tout vient de ce que les joueurs ont vraiment fait la veille. Les trente derniers numéros restent en archive.</p>
+  <h3>${ico('id-card')} Page publique</h3>
+  <p>Chaque pays a sa page : courbes de puissance, de territoire et de population, médailles, podiums et guerres. Ouvrez-la depuis le <b>Classement</b>, ou depuis « Mon pays » pour la vôtre, et partagez son lien. Vos caisses et votre armée n'y figurent pas.</p>
+  <h3>${ico('user-plus')} Inviter un ami</h3>
+  <p>Votre lien d'invitation est dans « Mon pays ». Votre ami choisit un pays libre près du vôtre et reçoit un petit bonus ; vous recevez le même quand il a joué un jour et construit cinq bâtiments.</p>
+  <h3>${ico('bell')} Alertes et sons</h3>
+  <p>Dans les <b>Paramètres</b> : être prévenu d'une attaque sur votre téléphone ou votre ordinateur, même jeu fermé, et régler ou couper les bruitages et la musique. Le haut-parleur en haut de l'écran coupe tout d'un coup.</p>
   <h3>${ico('satellite')} Satellites</h3>
   <p>La technologie « Programme spatial » débloque le <b>centre spatial</b>. Un satellite d'<b>observation</b> montre tout un pays et son armée ; le <b>guidage</b> allonge la portée de vos missiles et les rend durs à abattre ; l'<b>alerte</b> voit les tirs dès le départ et donne un essai de plus à vos intercepteurs. Sans satellite, un missile n'est repéré qu'à la moitié de son vol, ou au quart avec une station radar.</p>
   <h3>${ico('radiation')} Le nucléaire</h3>
@@ -2073,25 +2095,6 @@ export function apercuPrime(S, v) {
     : `Environ <b>${nb(base)}</b> naissances par jour, sans dépense.`;
 }
 
-/** Courbes (SVG) : series = [{ nom, couleur, valeurs: [[t, v]...] }]. */
-function courbes(series, unite = '') {
-  const pts = series.flatMap(x => x.valeurs);
-  if (pts.length < 2) return '';
-  const W = 400, H = 150, g = 46, d = 8, h = 10, b = 22;
-  const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(...pts.map(p => p[0]));
-  let v0 = Math.min(...pts.map(p => p[1])), v1 = Math.max(...pts.map(p => p[1]));
-  if (v1 - v0 < Math.max(1, v1 * 0.02)) { const c = (v0 + v1) / 2, e = Math.max(1, Math.abs(c) * 0.02); v0 = c - e; v1 = c + e; }
-  const X = t => g + (t - t0) / Math.max(1, t1 - t0) * (W - g - d);
-  const Y = v => H - b - (v - v0) / (v1 - v0) * (H - b - h);
-  const graduations = [v0, (v0 + v1) / 2, v1].map(v => `<line x1="${g}" x2="${W - d}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="wf-graph-grille"/>
-    <text x="${g - 6}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${fmt(v)}${unite}</text>`).join('');
-  const date = t => new Date(t * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const lignes = series.map(x => x.valeurs.length < 2 ? '' : `<polyline points="${x.valeurs.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="${x.couleur}" stroke-width="2" stroke-linejoin="round"/>`).join('');
-  return `<svg class="wf-graph" viewBox="0 0 ${W} ${H}" role="img">${graduations}${lignes}
-    <text x="${g}" y="${H - 6}">${date(t0)}</text><text x="${W - d}" y="${H - 6}" text-anchor="end">${date(t1)}</text></svg>
-    ${series.length > 1 ? `<div class="wf-graph-legende">${series.map(x => `<span><i style="background:${x.couleur}"></i>${esc(x.nom)}</span>`).join('')}</div>` : ''}`;
-}
-
 /** Pyramide des ages par tranches de 5 ans (hommes a gauche, femmes a droite). */
 function pyramideAges(ages) {
   if (!ages || !ages.length) return '';
@@ -2269,18 +2272,33 @@ function panneauParametres(S) {
   const dispo = typeof Notification !== 'undefined';
   const perm = dispo ? Notification.permission : 'denied';
   const actif = !!S.params.notifAttaque && perm === 'granted';
+  const push = !!S.params.push && perm === 'granted';
+  const pushDispo = dispo && 'serviceWorker' in navigator && 'PushManager' in window;
+  const sons = { ...SONS, ...S.params.sons };
   const etat = !dispo ? `<p class="wf-avert">${ico('triangle-exclamation')} Ce navigateur ne gère pas les notifications.</p>`
     : perm === 'denied' ? `<p class="wf-avert">${ico('bell-slash')} Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (icône à gauche de l'adresse), puis revenez ici.</p>`
     : '';
   return `
   ${titre('Langue · Language', 'language')}
   <div class="wf-boutons">${[['fr', 'Français'], ['en', 'English']].map(([l, n]) => `<button class="wf-btn petit ${l === LANGUE ? '' : 'secondaire'}" data-act="langue" data-langue="${l}" lang="${l}">${n}</button>`).join('')}</div>
+  ${titre('Sons et musique', 'volume-high')}
+  <label class="wf-case-a-cocher"><input type="checkbox" data-act="son_option" data-k="tout" ${sons.tout ? 'checked' : ''}> <b>Activer le son</b></label>
+  <div class="wf-sons" ${sons.tout ? '' : 'inert'}>
+    ${[['combat', 'Combats, explosions et missiles'], ['alertes', 'Alertes, victoires et nouveau journal'], ['construction', 'Chantiers et recherches terminés'], ['musique', 'Musique calme (plus sombre en temps de guerre)']].map(([k, nom]) => `<label class="wf-case-a-cocher"><input type="checkbox" data-act="son_option" data-k="${k}" ${sons[k] ? 'checked' : ''}> ${nom}</label>`).join('')}
+    <div class="wf-form grille2"><label>Volume des bruitages<input type="range" id="son-volume" data-garder min="0" max="100" step="5" value="${sons.volume}"></label>
+      <label>Volume de la musique<input type="range" id="son-volMusique" data-garder min="0" max="100" step="5" value="${sons.volMusique}"></label></div>
+    <button class="wf-btn petit secondaire" data-act="son_essai">${ico('play')} Écouter un exemple</button>
+  </div>
   ${titre('Alertes', 'bell')}
   <label class="wf-case-a-cocher"><input type="checkbox" data-act="notif_attaque" ${actif ? 'checked' : ''} ${dispo && perm !== 'denied' ? '' : 'disabled'}>
     Notification du navigateur quand on m'attaque</label>
   <p class="wf-aide">Offensive sur votre territoire, déclaration de guerre, raid aérien, missile entrant ou impact. La notification n'apparaît que si l'onglet du jeu n'est pas affiché (sinon, le message s'affiche dans le jeu). Cliquez dessus pour revenir sur la zone attaquée.</p>
+  <label class="wf-case-a-cocher"><input type="checkbox" data-act="notif_ferme" ${push ? 'checked' : ''} ${pushDispo && perm !== 'denied' ? '' : 'disabled'}>
+    Me prévenir aussi quand le jeu est fermé (téléphone ou ordinateur)</label>
+  <p class="wf-aide">${pushDispo ? 'Si on vous attaque pendant votre absence, cet appareil reçoit une notification, même sans WFront ouvert. Une toutes les dix minutes au plus. À activer sur chaque appareil ; décochez pour arrêter.'
+    : 'Ce navigateur ne permet pas les alertes quand le jeu est fermé (c\'est le cas de Safari sur iPhone). Essayez avec Chrome, Edge ou Firefox, sur ordinateur ou Android.'}</p>
   ${etat}
-  ${actif ? `<button class="wf-btn secondaire" data-act="notif_essai">${ico('bell')} Tester la notification</button>` : ''}
+  ${actif || push ? `<button class="wf-btn secondaire" data-act="notif_essai">${ico('bell')} Tester la notification</button>` : ''}
   <div class="wf-lien-vex">${titre('Compte', 'user')}
   <p class="wf-aide">Le compte (pseudo, mot de passe) se gère sur VEX.</p>
   <a class="wf-btn secondaire" href="${esc((typeof document !== 'undefined' && document.querySelector('.wf-lien-vex[href]')?.getAttribute('href')) || '#')}">${ico('user-circle')} Mon compte VEX</a></div>`;
@@ -2298,7 +2316,9 @@ export const PANNEAUX = {
   blocs: { titre: 'Blocs & alliances', icone: 'people-group', rendre: panneauBlocs },
   marche: { titre: 'Marché mondial', icone: 'scale-balanced', rendre: panneauMarche },
   classement: { titre: 'Classements', icone: 'ranking-star', rendre: panneauClassement },
-  journal: { titre: 'Journal', icone: 'newspaper', rendre: panneauJournal },
+  gazette: { titre: 'Journal du monde', icone: 'newspaper', rendre: panneauGazette },
+  fiche: { titre: 'Page publique', icone: 'id-card', rendre: panneauFiche },
+  journal: { titre: 'Messages du pays', icone: 'envelope-open-text', rendre: panneauJournal },
   chat: { titre: 'Messagerie', icone: 'comments', rendre: panneauChat, partiel: true },
   aide: { titre: 'Guide du dirigeant', icone: 'circle-question', rendre: panneauAide, statique: true },
   parametres: { titre: 'Paramètres', icone: 'gear', rendre: panneauParametres },

@@ -641,6 +641,11 @@ pub struct Medaille {
     pub si: fn(&Pays, &Bilan) -> bool,
 }
 
+/// Medailles d'un pays, pour sa fiche publique.
+pub fn medailles_de(p: &Pays) -> Vec<Value> {
+    MEDAILLES.iter().filter(|d| p.strat.medailles.iter().any(|x| x == d.id)).map(|d| json!({ "nom": d.nom, "icone": d.icone, "desc": d.desc })).collect()
+}
+
 fn cp(p: &Pays, k: &str) -> f64 {
     p.strat.compteurs.get(k).copied().unwrap_or(0.0)
 }

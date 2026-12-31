@@ -612,9 +612,17 @@ pub struct Monde {
     pub revoltes: BTreeMap<u32, Revolte>,
     /// Historique par nation, un point toutes les 2 heures : [unix,
     /// population, actifs, soldats, naissances/jour, deces/jour, chomage %,
-    /// TVA %, recettes de TVA/min, credits, solde/min].
+    /// TVA %, recettes de TVA/min, credits, solde/min, puissance, provinces].
     #[serde(default)]
     pub histos: BTreeMap<u32, Vec<Vec<f64>>>,
+    /// Le Front : editions, archives des guerres (gazette.rs).
+    #[serde(default)]
+    pub gazette: crate::gazette::Gazette,
+    #[serde(default)]
+    pub invitations: crate::invitations::Invitations,
+    /// Attaques a signaler aux joueurs deconnectes (videe a chaque tour).
+    #[serde(skip)]
+    pub a_signaler: Vec<(u32, String, Option<usize>)>,
     #[serde(skip)]
     pub demo_acc: f64,
     /// Cases modifiees recemment : (revision, case).
@@ -742,6 +750,9 @@ impl Monde {
     }
 
     pub fn evenement(&mut self, pays: Option<u32>, genre: &str, texte: String, case: Option<usize>) {
+        if pays.is_none() {
+            crate::gazette::noter(self, genre, &texte, case);
+        }
         self.evenements.push_back(Evenement {
             t: chrono::Utc::now().timestamp_millis(),
             pays,
@@ -757,6 +768,7 @@ impl Monde {
 
     /// Alerte « on vous attaque » pour la nation `pays`.
     pub fn attaque(&mut self, pays: u32, texte: String, case: Option<usize>) {
+        self.a_signaler.push((pays, texte.clone(), case));
         self.evenement(Some(pays), "alerte", texte, case);
         if let Some(e) = self.evenements.back_mut() {
             e.attaque = true;
@@ -1282,6 +1294,9 @@ impl Monde {
             occupations: BTreeMap::new(),
             revoltes: BTreeMap::new(),
             histos: BTreeMap::new(),
+            gazette: Default::default(),
+            invitations: Default::default(),
+            a_signaler: vec![],
             demo_acc: 0.0,
             occ_acc: 0.0,
             journal: VecDeque::new(),

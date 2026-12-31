@@ -190,6 +190,9 @@ src/
   marine.rs      naval blockades and sea battles
   generaux.rs    generals: styles, experience, wounds
   satellites.rs  observation, guidance and early warning satellites
+  gazette.rs     The Front (daily world newspaper), war archive, public country pages
+  invitations.rs invitation links and their bonus
+  alertes.rs     push notifications when the game is closed (Web Push, data/push.json)
   front.rs   OpenFront-style troops and offensives (right-click)
   fabrication.rs  ores, 118 elements, refinery, 105 factory recipes
   admin.rs   admin key (Ed25519 signed challenge)
@@ -206,6 +209,10 @@ static/
   js/strategie.js      strategy and diplomacy panels
   js/logistique.js     roads, railways, trains and fleets on the map
   js/commandement.js   generals, satellites, blockades
+  js/gazette.js        newspaper, public country pages, invitations
+  js/graphes.js        line charts with values on hover
+  js/sons.js           sound effects and music (WebAudio, no files)
+  sw.js                service worker, only for push notifications
   js/langue.js         server texts in the language of the page
   js-en/, en/          English version, generated (do not edit by hand)
   img/solid/           VEX icons

@@ -3,7 +3,7 @@
 // ══════════════════════════════════════════════════════════════════
 
 /** Racine publique de WFront ("/" ou "/wfront/" derriere un proxy). */
-export const BASE = location.pathname.replace(/[^/]*$/, '');
+export const BASE = new URL('.', document.baseURI).pathname;
 
 /** Icone du jeu d'icones VEX (static/img/solid), teintee par CSS (currentColor).
  *  Chemin absolu obligatoire : une url() relative placee dans une variable

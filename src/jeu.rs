@@ -2114,6 +2114,8 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     crate::diplomatie::evoluer(m, dt);
     crate::equilibre::evoluer(m, &bl, dt);
     crate::routes::evoluer(m, dt);
+    crate::gazette::evoluer(m, &bl, dt);
+    crate::invitations::evoluer(m, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -4295,6 +4297,7 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
     let cap = m.pays[&pid].capitale;
     m.evenement(None, "diplomatie", format!("Une nouvelle nation voit le jour : {}.", nom), Some(cap));
     m.evenement(Some(pid), "construction", format!("Bienvenue, dirigeant de {} ! Votre capitale est fondée.", nom), Some(cap));
+    crate::invitations::accueillir(m, pid, s(cmd, "ami"));
     Ok("Nation fondée.".into())
 }
 
