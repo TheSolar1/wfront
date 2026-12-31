@@ -26,6 +26,7 @@ mod fabrication;
 mod front;
 mod gazette;
 mod generaux;
+mod etapes;
 mod invitations;
 mod jeu;
 mod marine;

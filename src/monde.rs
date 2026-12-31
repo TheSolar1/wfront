@@ -160,6 +160,11 @@ pub struct Pays {
     /// Stock d'uranium enrichi (centre d'enrichissement -> centrales).
     #[serde(default)]
     pub ur_enrichi: f64,
+    /// Ce que le joueur voit deja du jeu (etapes.rs), et depuis quand.
+    #[serde(default = "crate::etapes::tout")]
+    pub etape: u8,
+    #[serde(default)]
+    pub etape_depuis: i64,
     /// Troupes disponibles (facon OpenFront) : on en envoie une part pour
     /// s'etendre sur les terres neutres ou attaquer un ennemi.
     #[serde(default)]

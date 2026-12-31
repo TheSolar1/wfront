@@ -734,6 +734,8 @@ pub fn evoluer(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
             // Decisions
             match &p.strat.decision {
                 Some(d) => echue = d.limite <= maint || decision(&d.id).is_none(),
+                // Un debutant n'a pas encore vu ce menu (etapes.rs).
+                None if p.etape < crate::etapes::GOUVERNER => {}
                 None => {
                     if p.strat.prochaine_decision == 0 {
                         // La premiere arrive vite, pour decouvrir le systeme.

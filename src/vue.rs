@@ -511,6 +511,7 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
             o.insert("bilan".into(), json!(b));
             o.insert("scores".into(), jeu::scores(p, &b));
             o.insert("choix".into(), crate::strategie::vue(p, &b));
+            o.insert("objectif".into(), crate::etapes::vue(p));
             o.insert("invitations".into(), crate::invitations::vue(m, p.id));
             if let Some(s) = crate::vassaux::suzerain(m, p.id) {
                 o.insert("suzerain".into(), json!(s));

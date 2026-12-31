@@ -12,6 +12,7 @@ import { LANGUE, tr, TACTILE } from './langue.js';
 import { courbes } from './graphes.js';
 import { blocInvitation, panneauFiche, panneauGazette } from './gazette.js';
 import { DEFAUT as SONS } from './sons.js';
+import { ETAPES, complet, etape, voitBat, voitBranche, voitMenu, voitRes, voitUnite } from './etapes.js';
 import { allies as memeCamp, panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Peace', guerre: 'War', pna: 'Non-aggression pact' };
@@ -145,9 +146,10 @@ function panneauPays(S) {
   const bloc = m.bloc != null ? S.blocs.get(m.bloc) : null;
   const protection = Math.max(0, m.protection - Date.now() / 1000);
   const elecOk = b.elec_ratio >= 0.999;
+  const n = etape(S);
   // La nourriture n'existe plus (case gardee pour les numeros).
   const lignesRes = S.defs.ressources.map((r, i) => {
-    if (r.id === 'nourriture') return '';
+    if (r.id === 'nourriture' || !voitRes(S, i)) return '';
     const net = b.prod[i] - b.conso[i];
     return `<tr>
       <td>${ico(r.icone, '', `color:${r.couleur}`)} ${esc(r.nom)}</td>
@@ -175,18 +177,18 @@ function panneauPays(S) {
   <div class="wf-stats">
     <div class="wf-stat">${ico('people-group')}<b>${fmtPop(m.pop)}</b><span>Population · capacity ${fmtPop(b.pop_cap)}</span>${barre(m.pop / Math.max(1, b.pop_cap))}</div>
     <div class="wf-stat">${ico('map-location-dot')}<b>${b.cases}</b><span>Provinces</span></div>
-    <div class="wf-stat">${ico('person-military-rifle')}<b>${fmt(S.moi.troupes)} / ${fmt(b.troupes_max)}</b><span>Troops</span>${barre(S.moi.troupes / Math.max(1, b.troupes_max))}</div>
-    <div class="wf-stat">${ico('handshake')}<b>${fmt(m.influence)}</b><span>Influence · ${signe(b.influence * 60)}/hour</span></div>
-    <div class="wf-stat">${ico('flask')}<b>${signe(b.recherche)}/min</b><span>Research · ${fmt(m.recherche_stock)} pts in reserve</span></div>
+    ${n >= 3 ? `<div class="wf-stat">${ico('person-military-rifle')}<b>${fmt(S.moi.troupes)} / ${fmt(b.troupes_max)}</b><span>Troops</span>${barre(S.moi.troupes / Math.max(1, b.troupes_max))}</div>` : ''}
+    ${n >= 5 ? `<div class="wf-stat">${ico('handshake')}<b>${fmt(m.influence)}</b><span>Influence · ${signe(b.influence * 60)}/hour</span></div>` : ''}
+    ${n >= 2 ? `<div class="wf-stat">${ico('flask')}<b>${signe(b.recherche)}/min</b><span>Research · ${fmt(m.recherche_stock)} pts in reserve</span></div>` : ''}
     <div class="wf-stat ${elecOk ? '' : 'alerte'}">${ico('bolt')}<b>${fmt(b.elec_prod)} / ${fmt(b.elec_cons)}</b><span>Electricity ${elecOk ? 'sufficient' : '— output ' + Math.round(b.elec_ratio * 100) + ' %'}</span>${barre(b.elec_cons ? Math.min(1, b.elec_prod / b.elec_cons) : 1, elecOk ? '' : 'rouge')}</div>
-    <div class="wf-stat">${ico('shield-halved')}<b>${fmt(b.puissance)}</b><span>Military power</span></div>
-    <div class="wf-stat">${ico('gears')}<b>×${b.vitesse.toFixed(2)}</b><span>Construction speed · unlimited sites</span></div>
-    <div class="wf-stat">${ico('ranking-star')}<b>${fmt(m.scores.global)}</b><span>Overall score</span></div>
+    ${n >= 7 ? `<div class="wf-stat">${ico('shield-halved')}<b>${fmt(b.puissance)}</b><span>Military power</span></div>` : ''}
+    ${n >= 4 ? `<div class="wf-stat">${ico('gears')}<b>×${b.vitesse.toFixed(2)}</b><span>Construction speed · unlimited sites</span></div>` : ''}
+    ${n >= 3 ? `<div class="wf-stat">${ico('ranking-star')}<b>${fmt(m.scores.global)}</b><span>Overall score</span></div>` : ''}
   </div>
 
-  ${blocOpinion(S)}
+  ${n >= 6 || m.opinion < 42 ? blocOpinion(S) : ''}
 
-  ${blocTva(S)}
+  ${n >= 6 ? blocTva(S) : ''}
 
   ${titre('Economy (per minute)', 'chart-line')}
   <table class="wf-table">
@@ -196,14 +198,13 @@ function panneauPays(S) {
   ${m.res[0] <= 0 && b.conso[0] > b.prod[0] ? `<div class="wf-avert">${ico('triangle-exclamation')} Empty treasury: your soldiers are deserting.</div>` : ''}
 
 
-  ${blocReseau(S)}
+  ${n >= 4 ? blocReseau(S) : ''}
 
   ${titre('Construction sites', 'helmet-safety', `<small>${m.chantiers.length} in progress</small>`)}
   ${listeChantiers(S)}
-  ${titre('Military orders', 'industry')}
-  ${listeProductions(S)}
+  ${n >= 7 || m.productions.length ? titre('Military orders', 'industry') + listeProductions(S) : ''}
 
-  ${titre('War record', 'medal')}
+  ${n < 7 ? '' : `${titre('War record', 'medal')}
   <div class="wf-stats petit">
     <div class="wf-stat"><b>${m.stats.combats_gagnes}</b><span>Victories</span></div>
     <div class="wf-stat"><b>${m.stats.combats_perdus}</b><span>Defeats</span></div>
@@ -211,7 +212,7 @@ function panneauPays(S) {
     <div class="wf-stat"><b>${fmt(m.stats.unites_detruites)}</b><span>Enemy power destroyed</span></div>
     <div class="wf-stat"><b>${m.stats.missiles_lances}</b><span>Missiles launched</span></div>
     <div class="wf-stat"><b>${m.stats.frappes_nucleaires}</b><span>Nuclear strikes</span></div>
-  </div>
+  </div>`}
 
   <div class="wf-boutons"><button class="wf-btn petit secondaire" data-act="fiche" data-pays="${m.id}">${ico('id-card')} My public page: charts, medals, wars</button></div>
 
@@ -312,7 +313,7 @@ function panneauConstruction(S) {
       </div>`;
     } else {
       const cats = new Map();
-      for (const d of S.defs.batiments.filter(x => x.constructible)) {
+      for (const d of S.defs.batiments.filter(x => x.constructible && voitBat(S, x))) {
         if (!cats.has(d.categorie)) cats.set(d.categorie, []);
         cats.get(d.categorie).push(d);
       }
@@ -373,7 +374,7 @@ export function menuCase(S, i) {
 
   // Contenu propre au bâtiment
   if (b === 'laboratoire') {
-    html += `<div class="wf-menu-bloc">${corpsRecherche(S, S.brancheRecherche || 'militaire', true)}</div>`;
+    html += `<div class="wf-menu-bloc">${corpsRecherche(S, brancheVue(S), true)}</div>`;
   } else if (S.defs.unites.some(u => u.batiment === b)) {
     html += `<div class="wf-menu-bloc">${menuProduction(S, i)}</div>`;
   } else if (b === 'ville' || b === 'capitale') {
@@ -451,10 +452,10 @@ export function menuDiplomatie(S, p) {
       <button class="wf-btn petit" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="1">Accept</button>
       <button class="wf-btn petit secondaire" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="0">Decline</button></div>`).join('')}
     <div class="wf-boutons wf-diplo">${b.join('')}</div>
-    <div class="wf-insp-ligne petit">${ico('user-secret')} Spy:
+    ${!complet(S) && !aTech(S, 'dip_espionnage') ? '' : `<div class="wf-insp-ligne petit">${ico('user-secret')} Spy:
       <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="sabotage">sabotage</button> ·
       <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="vol">technology theft</button> ·
-      <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="destabilisation">destabilisation</button></div>
+      <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="destabilisation">destabilisation</button></div>`}
   </div>`;
 }
 
@@ -796,7 +797,7 @@ function panneauArmee(S) {
   let blocProd = vide('Build a barracks to train your first troops.', 'person-military-rifle');
   if (prod != null) {
     const b = S.carte.bat[prod];
-    const unites = S.defs.unites.filter(u => u.batiment === b);
+    const unites = S.defs.unites.filter(u => u.batiment === b && voitUnite(S, u));
     blocProd = `<div class="wf-onglets petits">${producteurs.map(k => {
       const d = batDef(S, S.carte.bat[k]);
       return `<button class="${k === prod ? 'actif' : ''}" data-act="prod_case" data-case="${k}">${ico(d.icone)} ${esc(d.nom)} <small>lvl ${S.carte.niv[k]}</small></button>`;
@@ -851,7 +852,7 @@ function panneauArmee(S) {
   <div class="wf-liste">${materiel.filter(x => x.u.domaine !== 'missile' && x.u.domaine !== 'lanceur').map(ligneMat).join('') || vide('No equipment. Produce some in your military buildings (below) or buy some at the market.', 'truck-monster')}</div>
   <p class="wf-note">${ico('jet-fighter')} <b>${avions} aircraft</b>: air raids from an air base (click a tile of a country at war with you, “Strikes”). ${ico('ship')} <b>${navires} ship${navires > 1 ? 's' : ''}</b>: +${Math.min(30, navires * 2)} tiles of landing range.</p>
 
-  ${blocMissiles(S, missiles)}
+  ${complet(S) || missiles.length ? blocMissiles(S, missiles) : ''}
 
   ${blocEntrainement(S)}
 
@@ -859,7 +860,7 @@ function panneauArmee(S) {
 
   ${blocGeneraux(S)}
 
-  ${blocSatellites(S)}
+  ${complet(S) ? blocSatellites(S) : ''}
 
   ${titre('Offensives', 'flag', `<small>${(S.attaques || []).filter(a => a.de === m.id).length}</small>`)}
   <p class="wf-note">${ico('circle-info')} <b>Right-click a tile</b>: you send ${Math.round(S.ratio * 100)} % of your soldiers there (neutral land: your country grows; enemy at war: you invade it; distant coast: landing).</p>
@@ -892,8 +893,11 @@ function panneauArmee(S) {
 function panneauRecherche(S) {
   const m = S.moi;
   if (!m) return vide('Found your nation first.', 'flag');
-  return corpsRecherche(S, S.brancheRecherche || 'militaire');
+  return corpsRecherche(S, brancheVue(S));
 }
+
+/** Branche affichée : la dernière choisie, si elle est déjà ouverte. */
+const brancheVue = S => (S.brancheRecherche && voitBranche(S, S.brancheRecherche) ? S.brancheRecherche : complet(S) ? 'militaire' : 'economie');
 
 /** Cout du prochain niveau d'une recherche (technologie ou « am:<id> »). */
 export function coutRecherche(S, id) {
@@ -932,11 +936,14 @@ export function corpsRecherche(S, branche, compact = false) {
     <div class="wf-rech-info">${ico('flask')} ${signe(m.bilan.recherche)} pts/min · reserve ${fmt(m.recherche_stock)} pts</div>
     ${m.file_recherche.length ? `<div class="wf-file">Queue: ${m.file_recherche.map(t => `<span class="wf-puce">${esc(nomTech(S, t))}<button data-act="annuler_recherche" data-tech="${t}" title="Remove">${ico('xmark')}</button></span>`).join('')}</div>` : ''}
   </div>
-  <div class="wf-onglets">${S.defs.branches.map(b => `<button class="${b.id === branche ? 'actif' : ''}" style="--bc:${b.couleur}" data-act="branche" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>`;
+  <div class="wf-onglets">${S.defs.branches.filter(b => voitBranche(S, b.id)).map(b => `<button class="${b.id === branche ? 'actif' : ''}" style="--bc:${b.couleur}" data-act="branche" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>`;
   const connue = id => m.techs.includes(id) || actuelle === id || enFile(id);
   const finale = S.defs.tech_finale;
   const verrouillee = t => !m.techs.includes(t.id) && (t.id === finale ? S.defs.techs.some(x => x.id !== finale && !m.techs.includes(x.id)) : t.prereq.some(q => !connue(q)));
-  const cartesTech = techs.map(t => {
+  // Débutant : ce qu'il peut lancer maintenant ; le reste viendra ensuite.
+  const debut = !complet(S);
+  const suite = debut ? techs.filter(t => verrouillee(t)).length : 0;
+  const cartesTech = techs.filter(t => !debut || !verrouillee(t)).map(t => {
     const acquise = m.techs.includes(t.id);
     const st = acquise ? 'acquise' : verrouillee(t) ? 'verrou' : etat(t.id);
     return `<div class="wf-tech ${st}" ${st === 'dispo' ? `data-act="rechercher" data-tech="${t.id}"` : ''} title="${esc(t.desc)}">
@@ -963,10 +970,11 @@ export function corpsRecherche(S, branche, compact = false) {
   }).join('');
   return `${tete}
   <h3 class="wf-rech-titre">${ico('star')} Major technologies</h3>
-  ${compact ? `<div class="wf-tech-grille" style="--bc:${couleurBranche}">${cartesTech || vide('No technology in this branch.', 'flask')}</div>`
+  ${compact || debut ? `<div class="wf-tech-grille" style="--bc:${couleurBranche}">${cartesTech || vide('No technology in this branch.', 'flask')}</div>`
     : arbreTechs(S, techs, couleurBranche, { etat, verrouillee, actuelle })}
-  <h3 class="wf-rech-titre">${ico('arrow-trend-up')} Upgrades</h3>
-  <div class="wf-liste" style="--bc:${couleurBranche}">${lignesAmelio}</div>
+  ${suite ? `<p class="wf-note">${ico('lock')} ${suite} more to unlock in this branch.</p>` : ''}
+  ${etape(S) < 4 ? '' : `<h3 class="wf-rech-titre">${ico('arrow-trend-up')} Upgrades</h3>
+  <div class="wf-liste" style="--bc:${couleurBranche}">${lignesAmelio}</div>`}
   ${compact ? '' : `<p class="wf-note">${ico('circle-info')} Click an available technology to research it: if research is already in progress, it joins the queue. A locked technology first needs those that lead to it (they can be in the queue).</p>`}`;
 }
 
@@ -1246,14 +1254,14 @@ function sparkline(valeurs, couleur) {
 function panneauMarche(S) {
   const m = S.moi;
   if (!m) return vide('Found your nation first.', 'flag');
-  const onglet = S.ongletMarche || 'ressources';
-  const onglets = [['ressources', 'Ores', 'cubes'], ['objets', 'Elements & products', 'boxes-stacked'], ['plans', 'Plans', 'scroll'], ['equipement', 'Military equipment', 'person-military-rifle'], ['services', 'Services', 'handshake']];
+  const onglet = etape(S) >= 7 ? S.ongletMarche || 'ressources' : etape(S) >= 6 && S.ongletMarche !== 'equipement' ? S.ongletMarche || 'ressources' : 'ressources';
+  const onglets = [['ressources', 'Ores', 'cubes'], ['objets', 'Elements & products', 'boxes-stacked'], ['plans', 'Plans', 'scroll'], ['equipement', 'Military equipment', 'person-military-rifle'], ['services', 'Services', 'handshake']].filter(([id]) => id === 'ressources' || etape(S) >= { objets: 6, plans: 6, equipement: 7, services: 6 }[id]);
   const frais = m.mods.frais;
   let corps = '';
   if (onglet === 'ressources') {
     corps = `<div class="wf-info">${ico('scale-balanced')} Market shared by all nations: each purchase raises the price, each sale lowers it. Fees: <b>${Math.round(frais * 100)} %</b>${m.mods.mondialisation ? ' · sales +20 %' : ''}.</div>
     <div class="wf-marche">${S.defs.ressources.map((r, i) => {
-      if (i === 0 || !(r.prix_base > 0)) return '';
+      if (i === 0 || !(r.prix_base > 0) || !voitRes(S, i)) return '';
       const p = S.prix[i];
       const ecart = (p / r.prix_base - 1) * 100;
       return `<div class="wf-marche-ligne">
@@ -1278,7 +1286,7 @@ function panneauMarche(S) {
   } else {
     corps = `<div class="wf-menu-liste">${listeServices(S, 'ms')}</div>`;
   }
-  return `<div class="wf-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="onglet_marche" data-onglet="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>${corps}`;
+  return onglets.length < 2 ? corps : `<div class="wf-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="onglet_marche" data-onglet="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>${corps}`;
 }
 
 /** Prix d'une unité achetée toute faite (identique à jeu.rs prix_unite_marche). */
@@ -1447,9 +1455,24 @@ export function listeChat(S) {
 // ══════════════════════════════════════════════════════════════════
 // Guide
 // ══════════════════════════════════════════════════════════════════
+/** Le guide replié : une ligne par sujet, on ouvre ce que l'on cherche. Les
+ *  sujets que le joueur n'a pas encore rencontrés sont rangés à la fin. */
+const ETAPE_SUJET = { gears: 4, road: 4, flask: 2, 'person-military-rifle': 3, explosion: 5, medal: 7, 'jet-fighter': 7, rocket: 8, newspaper: 5, 'id-card': 3, satellite: 8, radiation: 8, 'face-smile': 6, chess: 6, 'building-columns': 5, 'people-group': 5, book: 7 };
+function replier(S, html) {
+  const [tete, ...sujets] = html.replace(/<\/div>\s*$/, '').split(/(?=<h[34]>)/);
+  const vus = [], apres = [];
+  for (const x of sujets) {
+    const m = /^<h[34]>([\s\S]*?)<\/h[34]>([\s\S]*)$/.exec(x);
+    if (!m) continue;
+    const ic = /solid\/([\w-]+)\.svg/.exec(m[1])?.[1];
+    (etape(S) >= (ETAPE_SUJET[ic] || 1) ? vus : apres).push(`<details class="wf-sujet"><summary>${m[1]}</summary><div>${m[2]}</div></details>`);
+  }
+  return `${tete}${vus.join('')}${apres.length ? `<div class="wf-section-titre">${ico('lock')}<span>Later in the game</span></div>${apres.join('')}` : ''}</div>`;
+}
+
 function panneauAide(S) {
   const u = S.defs.unites;
-  return `<div class="wf-guide">
+  return replier(S, `<div class="wf-guide">
   <div class="wf-guide-but">${ico('bullseye')}<div><b>The goal of the game</b><p>Make your country the <b>world's leading power</b> in the overall ranking: economy, science, army, territory and diplomacy all count. The <b>This week</b> ranking rewards those who progressed the most every Monday, small countries included. The world is shared with the other players and keeps going while you are away.</p></div>
     <button class="wf-btn petit" data-act="tuto">${ico('graduation-cap')} Replay the tutorial</button></div>
   <h3>${ico('flag')} First steps</h3>
@@ -1457,7 +1480,7 @@ function panneauAide(S) {
   <h3>${ico('map-location-dot')} Growing your country</h3>
   <p>As in OpenFront, your country grows with your <b>troops</b>. <b>Right-click</b> a tile: a share of your reserve (“Send” slider at the bottom left of the map) goes to take it, tile by tile, starting with the one you aimed at. On neutral land, your country grows; in a nation you are at war with, you invade it (its terrain, forts and troops resist); on a distant coast, your troops land from a shipyard. <b>Left-click</b> is for building.</p>
   <h4>${ico('gears')} Ores and crafting</h4>
-  <p><b>Quarries</b> (anywhere) and mines extract four resources: ores (iron, copper, bauxite, coal), rare minerals (rare earths, lithium, cobalt, gold), uranium and meteorite fragments (craters, very rare). The <b>refinery</b> turns them into metal, rare earths, uranium, or any of the 118 elements of the periodic table. The <b>factory</b> then assembles more than 100 products, from steel to the black hole: its level sets how complex the recipes can be. Legendary elements decay quickly, as in real life: use them without delay.</p>
+  <p><b>Quarries</b> (anywhere) and mines extract four resources: ores (iron, copper, bauxite, coal), rare minerals (rare earths, lithium, cobalt, gold), uranium and meteorite fragments (craters, very rare). The <b>refinery</b> turns them into metal, rare earths, uranium, or any of the 118 elements of the periodic table. The <b>industrial complex</b> then assembles more than 100 products, from steel to the black hole: its level sets how complex the recipes can be. Legendary elements decay quickly, as in real life: use them without delay.</p>
   <h4>${ico('road')} Roads and trains</h4>
   <p>Your country builds its own <b>roads</b>, then <b>railways</b> to its cities, factories and ports. A building connected to the capital produces 10% more, 20% by rail, and your reinforcements arrive faster. The enemy cuts a line by taking one of its tiles, or for an hour by bombing it. Cut theirs too.</p>
   <h3>${ico('gem')} Resources</h3>
@@ -1526,7 +1549,7 @@ function panneauAide(S) {
   <table class="wf-table petit"><thead><tr><th>Terrain</th><th class="num">Movement</th><th class="num">Defence</th></tr></thead><tbody>
   ${S.defs.terrains.filter(t => t.terre).map(t => `<tr><td><span class="wf-carre" style="background:${t.couleur}"></span> ${esc(t.nom)}</td><td class="num">×${String(t.cout_mvt)}</td><td class="num">+${Math.round(t.defense * 100)} %</td></tr>`).join('')}
   </tbody></table>
-  </div>`;
+  </div>`);
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1938,8 +1961,9 @@ function ongletProduits(S) {
 function panneauFabrication(S) {
   const m = S.moi;
   if (!m) return vide('Found your nation to start crafting.', 'flag');
-  const onglet = S.fabOnglet || 'commander';
-  const onglets = [['commander', 'Order', 'cart-flatbed'], ['produits', 'My products', 'boxes-stacked'], ['raffinerie', 'Refinery', 'flask-vial'], ['fabrique', 'Recipes', 'industry']];
+  // Avant la fin des étapes : l'essentiel (commander), sans le détail du raffinage.
+  const onglet = !complet(S) && ['raffinerie', 'fabrique'].includes(S.fabOnglet) ? 'commander' : S.fabOnglet || 'commander';
+  const onglets = [['commander', 'Order', 'cart-flatbed'], ['produits', 'My products', 'boxes-stacked'], ['raffinerie', 'Refinery', 'flask-vial'], ['fabrique', 'Recipes', 'industry']].filter(([id]) => complet(S) || id === 'commander' || id === 'produits');
   const html = `<div class="wf-segment wf-fab-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="fab_onglet" data-onglet="${id}">${ico(ic)}<span>${nom}</span></button>`).join('')}</div>`
     + fileFabrication(S)
     + (onglet === 'commander' ? ongletCommander(S) : onglet === 'raffinerie' ? ongletRaffinerie(S) : onglet === 'fabrique' ? ongletFabrique(S) : ongletProduits(S));
@@ -1977,7 +2001,10 @@ function ongletCommander(S) {
   const fabMax = b.fab_max || 0;
   const groupes = new Map();
   const ajouter = (cle, nom, ic, p) => { if (!groupes.has(cle)) groupes.set(cle, { nom, ic, l: [] }); groupes.get(cle).l.push(p); };
+  let caches = 0;
   for (const p of S.defs.produits) {
+    // Débutant : seulement ce qu'il peut fabriquer, et le niveau juste après.
+    if (!complet(S) && p.niveau > Math.max(1, fabMax) + 1) { if (debloque(S, p.id).length || p.effet) caches++; continue; }
     if (debloque(S, p.id).length) ajouter('debloque', 'Unlock buildings and equipment', 'unlock', p);
     else if (ARMES_SPECIALES.includes(p.id)) ajouter('armes', 'Special weapons', 'radiation', p);
     else if (p.effet) { const [nom, ic] = NOMS_EFFETS[p.effet.type] || [p.effet.type, 'star']; ajouter('e:' + p.effet.type, 'Bonus: ' + nom.toLowerCase(), ic, p); }
@@ -2005,8 +2032,9 @@ function ongletCommander(S) {
     </div>`;
   };
   return `${complexe ? '' : `<div class="wf-avert">${ico('triangle-exclamation')} Build an <b>industrial complex</b> (left-click one of your tiles › Industry): it makes everything, and refines ores by itself (a refinery speeds it up).</div>`}
-  <p class="wf-aide">Choose what you want: the factory prepares by itself the metals and elements it needs from your ores. The cost shown is the total ore for the whole chain. The refinery and detailed recipes are in the “Refinery” and “Recipes” tabs.</p>
-  ${[...groupes.values()].map(g => `${titre(g.nom, g.ic, `<small>${g.l.length}</small>`)}<div class="wf-cmd-grille">${g.l.sort((a, c) => a.niveau - c.niveau).map(carte).join('')}</div>`).join('')}`;
+  <p class="wf-aide">Choose what you want: the factory prepares by itself the metals and elements it needs from your ores. The cost shown is the total ore for the whole chain.${complet(S) ? ' The refinery and detailed recipes are in the “Refinery” and “Recipes” tabs.' : ''}</p>
+  ${[...groupes.values()].map(g => `${titre(g.nom, g.ic, `<small>${g.l.length}</small>`)}<div class="wf-cmd-grille">${g.l.sort((a, c) => a.niveau - c.niveau).map(carte).join('')}</div>`).join('')}
+  ${caches ? `<p class="wf-note">${ico('lock')} ${caches} more to unlock: raise the level of your industrial complex.</p>` : ''}`;
 }
 
 
@@ -2296,6 +2324,9 @@ function panneauParametres(S) {
     : 'This browser does not allow alerts when the game is closed (Safari on iPhone is one of them). Try Chrome, Edge or Firefox, on a computer or Android.'}</p>
   ${etat}
   ${actif || push ? `<button class="wf-btn secondaire" data-act="notif_essai">${ico('bell')} Test the notification</button>` : ''}
+  ${S.moi && !complet(S) ? `${titre('Discovering the game', 'graduation-cap', `<small>${etape(S)} / ${ETAPES.length}</small>`)}
+  <p class="wf-aide">Menus open little by little, so you learn one thing at a time. Already know the game?</p>
+  <button class="wf-btn secondaire" data-act="tout_ouvrir">${ico('unlock')} Open everything now</button>` : ''}
   <div class="wf-lien-vex">${titre('Account', 'user')}
   <p class="wf-aide">The account (username, password) is managed on VEX.</p>
   <a class="wf-btn secondaire" href="${esc((typeof document !== 'undefined' && document.querySelector('.wf-lien-vex[href]')?.getAttribute('href')) || '#')}">${ico('user-circle')} My VEX account</a></div>`;
@@ -2363,7 +2394,7 @@ export function actionsRadiales(S, i) {
     } else if (S.carte.irr[i]) {
       // Rien a construire en zone irradiee.
     } else if (!b) {
-      const possibles = S.defs.batiments.filter(d => d.constructible && !raisonBatiment(S, d, i));
+      const possibles = S.defs.batiments.filter(d => d.constructible && voitBat(S, d) && !raisonBatiment(S, d, i));
       possibles.sort((x, y) => (y.depot ? 1 : 0) - (x.depot ? 1 : 0));
       const cats = [...new Set(possibles.map(d => d.categorie))];
       const ICONES_CAT = { Production: 'wheat-awn', Industrie: 'industry', Énergie: 'bolt', Économie: 'coins', Militaire: 'person-military-rifle', Défense: 'shield-halved', Administration: 'landmark' };
@@ -2386,7 +2417,7 @@ export function actionsRadiales(S, i) {
         items.push({ ico: 'arrow-up', label: `Upgrade (level ${niv + 1})`, info: exige || coutTexte(S, c), act: 'ameliorer', data: { case: i }, off: !peutPayer(S, c) || !!exige });
       }
       // Produire des unités depuis le menu rond (caserne, aéroport, usine, port, silo).
-      const produisibles = S.defs.unites.filter(u => u.batiment === b);
+      const produisibles = S.defs.unites.filter(u => u.batiment === b && voitUnite(S, u));
       if (produisibles.length) {
         const sousP = produisibles.map(u => {
           if (u.tech && !aTech(S, u.tech)) return { ico: 'lock', label: u.nom, info: 'Technology: ' + nomTech(S, u.tech), off: true };
@@ -2417,7 +2448,7 @@ export function actionsRadiales(S, i) {
 
   // Troupes : terre neutre ou ennemie en guerre qui touche votre territoire,
   // ou cote atteignable par bateau (comme le clic droit).
-  if (vivant && t.terre && pid !== m.id) {
+  if (vivant && t.terre && pid !== m.id && (etape(S) >= 3 || rel === 'guerre')) {
     const touche = S.g.voisins(i).some(v => v >= 0 && S.carte.proprio[v] === m.id);
     const ennemi = pid >= 0 && rel === 'guerre';
     const port = S.cotes?.[i] === '1' && S.carte.proprio.some((o, k) => o === m.id && (
@@ -2455,7 +2486,7 @@ export function actionsRadiales(S, i) {
   if (vivant && !t.terre) items.push(...menuFlotte(S, i));
 
   // Autre nation : diplomatie et frappes.
-  if (vivant && p && p.id !== m.id && !p.elimine) {
+  if (vivant && p && p.id !== m.id && !p.elimine && voitMenu(S, 'diplomatie')) {
     const allies = memeCamp(S, m, p);
     const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
     const diplo = [];
@@ -2467,7 +2498,7 @@ export function actionsRadiales(S, i) {
     if (rel !== 'guerre' && !accord && !emb) diplo.push({ ico: 'scale-balanced', label: 'Trade agreement', info: 'Credits for both your countries', act: 'proposer', data: { pays: p.id, genre: 'commerce' }, off: envoyee('commerce') });
     if (!allies) diplo.push({ ico: 'ban', label: emb ? 'Lift the embargo' : 'Embargo', info: emb ? '' : '25 influence', act: 'embargo', data: { pays: p.id }, danger: !emb });
     diplo.push({ ico: 'box-open', label: 'Send aid', act: 'aide_form', data: { pays: p.id } });
-    diplo.push({ ico: 'user-secret', label: 'Spy', sous: [
+    if (complet(S) || aTech(S, 'dip_espionnage')) diplo.push({ ico: 'user-secret', label: 'Spy', sous: [
       { ico: 'bomb', label: 'Sabotage', act: 'espion', data: { pays: p.id, op: 'sabotage' } },
       { ico: 'flask', label: 'Technology theft', act: 'espion', data: { pays: p.id, op: 'vol' } },
       { ico: 'masks-theater', label: 'Destabilisation', act: 'espion', data: { pays: p.id, op: 'destabilisation' } },

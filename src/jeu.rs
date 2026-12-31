@@ -2116,6 +2116,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     crate::routes::evoluer(m, dt);
     crate::gazette::evoluer(m, &bl, dt);
     crate::invitations::evoluer(m, dt);
+    crate::etapes::evoluer(m, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -2952,6 +2953,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
     }
     if action == "dev_tout" && j.triche {
         let p = m.pays.get_mut(&pid).unwrap();
+        p.etape = crate::etapes::TOUT;
         p.techs = TECHS.iter().map(|t| t.id.to_string()).collect();
         p.amelio = AMELIORATIONS.iter().map(|a| (a.id.to_string(), a.max)).collect();
         p.recherche = None;
@@ -3695,6 +3697,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         // ── Diplomatie ──
         "blocus" | "blocus_lever" | "blocus_briser" => crate::marine::commande(m, pid, cmd),
         "general_nommer" | "general_renvoyer" | "general_front" => crate::generaux::commande(m, pid, cmd),
+        "tout_ouvrir" => crate::etapes::tout_ouvrir(m, pid),
         "satellite_lancer" | "satellite_viser" => crate::satellites::commande(m, pid, cmd),
         "vassal_liberer" | "vassal_racheter" | "vassal_revolte" => crate::vassaux::commande(m, pid, &b, cmd),
         "guerre" => {
@@ -4249,6 +4252,8 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         elimine: false,
         amelio: BTreeMap::new(),
         ur_enrichi: 0.0,
+        etape: 1,
+        etape_depuis: maint,
         troupes: 0.0,
         stock: Default::default(),
         fabrications: vec![],

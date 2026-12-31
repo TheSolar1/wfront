@@ -10,6 +10,7 @@ import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, 
 import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue, TACTILE, geste } from './langue.js';
 import { nbNavires } from './commandement.js';
 import { chargerFiche } from './gazette.js';
+import { ETAPES, TOUT, complet, etape, nouveauxBatiments, voitMenu, voitRes } from './etapes.js';
 import { ambiance, reglerSons, son, sonEffet } from './sons.js';
 import { suzerainDe, conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
@@ -222,6 +223,7 @@ function recevoirEtat(e) {
   majInspecteur();
   majAlertes();
   majObjectifs();
+  annoncerEtape();
   memoriserPassage();
   majPanneau(false);
   if (premier) {
@@ -252,7 +254,8 @@ function majBarre() {
   }
   const bl = m.bilan;
   // Credits, puis les minerais du plus courant au plus rare (plus de nourriture).
-  const res = [0, 2, 5, 4, 3].map(i => {
+  const n = etape(S);
+  const res = [0, 2, 5, 4, 3].filter(i => voitRes(S, i)).map(i => {
     const r = S.defs.ressources[i];
     const net = bl.prod[i] - bl.conso[i];
     // Pas de limite aux credits : seuls les minerais ont un stockage.
@@ -267,11 +270,11 @@ function majBarre() {
   b.innerHTML = `${res}${enrichi}
     <span class="wf-res-sep"></span>
     <div class="wf-res" title="Population : ${fmtPop(m.pop)} / ${fmtPop(bl.pop_cap)}">${ico('people-group')}<b>${fmtPop(m.pop).replace(' hab.', '')}</b></div>
-    <div class="wf-res" title="Influence (${signe(bl.influence)}/min)">${ico('handshake')}<b>${fmt(m.influence)}</b></div>
-    <div class="wf-res" title="Recherche : ${signe(bl.recherche)} pts/min">${ico('flask')}<b>${signe(bl.recherche * S.vitesse)}</b></div>
+    ${n >= 5 ? `<div class="wf-res" title="Influence (${signe(bl.influence)}/min)">${ico('handshake')}<b>${fmt(m.influence)}</b></div>` : ''}
+    ${n >= 2 ? `<div class="wf-res" title="Recherche : ${signe(bl.recherche)} pts/min">${ico('flask')}<b>${signe(bl.recherche * S.vitesse)}</b></div>` : ''}
     <div class="wf-res ${elecOk ? '' : 'critique'}" title="Électricité : ${fmt(bl.elec_prod)} produits / ${fmt(bl.elec_cons)} consommés">${ico('bolt', '', 'color:#facc15')}<b>${fmt(bl.elec_prod - bl.elec_cons)}</b></div>
     <div class="wf-res" title="Provinces">${ico('map-location-dot')}<b>${bl.cases}</b></div>
-    <div class="wf-res" title="Troupes : ${fmt(m.troupes)} / ${fmt(bl.troupes_max)} (clic droit sur une case pour en envoyer)">${ico('person-military-rifle')}<b>${fmt(m.troupes)}</b></div>
+    ${n >= 3 ? `<div class="wf-res" title="Troupes : ${fmt(m.troupes)} / ${fmt(bl.troupes_max)} (clic droit sur une case pour en envoyer)">${ico('person-military-rifle')}<b>${fmt(m.troupes)}</b></div>` : ''}
     <span class="wf-espace"></span>
     ${protection > 0 ? `<div class="wf-res bleu" title="Aucune nation ne peut vous déclarer la guerre (sauf si vous attaquez)">${ico('shield-halved')}<b>${duree(protection)}</b></div>` : ''}`;
   majPopRes();
@@ -335,9 +338,16 @@ const MENU = [
   ['parametres', 'Paramètres', 'gear'],
 ];
 
+/** Entrees deja ouvertes (le jeu se devoile par etapes, voir etapes.js). */
+const menuVisible = () => MENU.filter(([id]) => voitMenu(S, id));
+let menuAffiche = '';
+
 function construireMenu() {
   const admin = S.joueur.admin;
-  $('#wf-menu').innerHTML = `<a href="#" class="nav-sidebar-item-7844 wf-menu-replier" data-act="reduire_menu" title="Réduire / agrandir le menu (H : masquer toute l'interface)">${ico('bars', 'sidebar-ico')}<span>Réduire le menu</span></a>` + MENU.map(([id, nom, ic], k) => `
+  const visibles = menuVisible();
+  menuAffiche = visibles.map(x => x[0]).join();
+  document.querySelector('[data-mode-carte="religions"]').hidden = etape(S) < 6;
+  $('#wf-menu').innerHTML = `<a href="#" class="nav-sidebar-item-7844 wf-menu-replier" data-act="reduire_menu" title="Réduire / agrandir le menu (H : masquer toute l'interface)">${ico('bars', 'sidebar-ico')}<span>Réduire le menu</span></a>` + visibles.map(([id, nom, ic], k) => `
     <a href="#" class="nav-sidebar-item-7844 wf-menu-item" data-act="ouvrir" data-panneau="${id}" title="${nom} (${k < 9 ? k + 1 : ''})">
       ${ico(ic, 'sidebar-ico')}<span>${nom}</span><span class="wf-badge" data-badge="${id}" hidden></span></a>`).join('')
     + (admin ? `<div class="nav-sidebar-divider-7844"></div><a href="#" class="nav-sidebar-item-7844 admin-item wf-menu-item" data-act="ouvrir" data-panneau="admin">${ico('shield-halved', 'sidebar-ico')}<span>Administration</span></a>` : '');
@@ -345,6 +355,8 @@ function construireMenu() {
 }
 
 function majMenu() {
+  if (menuAffiche !== menuVisible().map(x => x[0]).join()) return construireMenu();
+  document.querySelectorAll('.wf-menu-item').forEach(a => a.classList.toggle('neuf', S.menusNeufs.has(a.dataset.panneau)));
   document.querySelectorAll('.wf-menu-item').forEach(a => a.classList.toggle('active', a.dataset.panneau === (S.panneau || 'carte')));
   const badge = (id, n) => { const b = document.querySelector(`[data-badge="${id}"]`); if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; } };
   badge('journal', S.nonLus.journal);
@@ -370,6 +382,7 @@ function ouvrirPanneau(id, opts = {}) {
     corps.classList.remove('wf-panneau-ouvert');
   } else {
     S.panneau = id;
+    S.menusNeufs.delete(id);
     corps.classList.toggle('wf-panneau-large', id === 'fabrication' || id === 'recherche');
     if (id === 'journal') S.nonLus.journal = 0;
     if (id === 'gazette') { S.gazettePage = 0; S.params.gazetteLue = S.gazetteNum; sauverParams(); chargerGazette(); }
@@ -648,7 +661,8 @@ function majTroupes() {
   const el = $('#wf-troupes');
   if (!el) return;
   const m = S.moi;
-  el.hidden = !m || m.elimine;
+  // Avant l'etape « Vos troupes », seulement si elles se battent.
+  el.hidden = !m || m.elimine || (etape(S) < 3 && !S.attaques.some(a => a.de === m.id || a.cible === m.id));
   if (el.hidden) return;
   const max = Math.max(1, m.bilan.troupes_max);
   $('#wf-troupes-n').textContent = fmt(m.troupes);
@@ -1264,55 +1278,49 @@ function monRang() {
   return { rang: k < 0 ? null : k + 1, total: c.length };
 }
 
-const OBJECTIFS = [
-  { id: 'bat', ico: 'hammer', titre: 'Construisez un bâtiment',
-    aide: 'Clic gauche sur une de vos cases, puis « Construire ». Une mine ou une carrière donne des minerais, un puits de pétrole des crédits.',
-    fait: () => (S.moi.chantiers?.length > 0) || S.carte.bat.some((b, i) => b && b !== 'capitale' && S.carte.proprio[i] === S.moi.id) },
-  { id: 'rech', ico: 'flask', titre: 'Lancez une recherche',
-    aide: 'Menu « Mon pays » → Recherche : choisissez une technologie. Elle débloque bâtiments, unités et bonus.',
-    fait: () => S.moi.recherche != null || (S.moi.techs?.length > 0) },
-  { id: 'terre', ico: 'map-location-dot', titre: 'Agrandissez votre pays',
-    aide: 'Clic droit sur une terre libre à côté de chez vous : vos troupes s\'en emparent, case par case.',
-    fait: () => { const d = +memo('depart') || 0; return d > 0 && (S.moi.bilan?.cases || 0) >= d + 3; } },
-  { id: 'unite', ico: 'person-military-rifle', titre: 'Recrutez des soldats',
-    aide: 'Construisez une caserne, puis clic gauche dessus → « Produire » (infanterie, chars…).',
-    fait: () => (S.moi.productions?.length > 0) || S.carte.bat.some((b, i) => b === 'caserne' && S.carte.proprio[i] === S.moi.id) && S.armees.filter(a => a.proprio === S.moi.id).length > 1 },
-  { id: 'diplo', ico: 'handshake', titre: 'Trouvez un allié',
-    aide: 'Cliquez sur un autre pays : proposez-lui un pacte de non-agression, ou rejoignez un bloc (menu « Alliances »).',
-    fait: () => S.moi.bloc != null || Object.values(S.relations || {}).some(r => String(r.etat).toLowerCase() === 'pna') },
-  { id: 'top', ico: 'trophy', titre: 'Entrez dans le top 10 mondial',
-    aide: 'Le classement général compte l\'économie, l\'armée, le territoire, la technologie et la diplomatie.',
-    fait: () => { const r = monRang(); return r.rang != null && r.total >= 2 && r.rang <= 10; } },
-];
-
 function majObjectifs() {
   const el = $('#wf-objectifs');
   if (!el) return;
   if (!S.moi || S.moi.elimine) { el.hidden = true; return; }
-  // Taille de depart, pour l'objectif « agrandir ».
-  if (!memo('depart') && S.moi.bilan?.cases) memo('depart', String(S.moi.bilan.cases));
-  const faits = new Set((memo('objectifs') || '').split(',').filter(Boolean));
-  let change = false;
-  for (const o of OBJECTIFS) {
-    if (!faits.has(o.id)) {
-      try { if (o.fait()) { faits.add(o.id); change = true; toast(`Objectif atteint : ${o.titre}`, 'ok', 'circle-check'); } } catch (x) {}
-    }
-  }
-  if (change) memo('objectifs', [...faits].join(','));
-  const suivant = OBJECTIFS.find(o => !faits.has(o.id));
-  const { rang, total } = monRang();
-  const nom = S.moi.nom;
   el.hidden = false;
   el.classList.toggle('reduit', !!S.objReduit);
-  el.innerHTML = `<div class="wf-obj-tete" data-act="objectifs_replier" title="Réduire / agrandir">
-      ${ico('bullseye')}<div><b>But : faire de ${esc(nom)} la 1<sup>re</sup> puissance mondiale</b>
-      <small>${rang ? `Vous êtes <b>${rang}<sup>e</sup></b> sur ${total} au classement` : 'Classement en cours de calcul…'} · ${faits.size}/${OBJECTIFS.length} objectifs</small></div>
-      ${ico(S.objReduit ? 'chevron-down' : 'chevron-up', 'wf-obj-fleche')}</div>
+  const tete = (ic, haut, bas) => `<div class="wf-obj-tete" data-act="objectifs_replier" title="Réduire / agrandir">
+      ${ico(ic)}<div><b>${haut}</b><small>${bas}</small></div>${ico(S.objReduit ? 'chevron-down' : 'chevron-up', 'wf-obj-fleche')}</div>`;
+  if (!complet(S)) {
+    // Decouverte du jeu : un seul objectif a la fois, et ce qu'il ouvre.
+    const n = etape(S), e = ETAPES[n - 1], o = S.moi.objectif || { fait: 0, but: 1, limite: 0 };
+    const reste = Math.max(60, Math.ceil((o.limite - Date.now() / 1000) / 60) * 60);
+    el.innerHTML = `${tete(e.ico, esc(e.but), `Étape ${n} sur ${ETAPES.length}${o.but > 1 ? ` · ${o.fait} / ${o.but}` : ''}`)}
     <div class="wf-obj-corps">
-      ${suivant ? `<div class="wf-obj-actuel">${ico(suivant.ico)}<div><b>${esc(suivant.titre)}</b><p>${esc(geste(suivant.aide))}</p></div></div>` : `<div class="wf-obj-actuel">${ico('bullseye')}<div><b>Missions du jour</b><p>${esc(conseils(S)[0]?.titre || 'Le pays est bien tenu.')}${conseils(S)[0] ? ' : ' + esc(conseils(S)[0].texte) : ''}</p></div></div>`}
-      <ol class="wf-obj-liste">${!suivant ? missionsCourtes(S) : OBJECTIFS.map(o => `<li class="${faits.has(o.id) ? 'fait' : o === suivant ? 'actuel' : ''}">${ico(faits.has(o.id) ? 'circle-check' : o.ico)}<span>${esc(o.titre)}</span></li>`).join('')}</ol>
-      ${suivant ? `<button class="wf-lien" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button>` : `<button class="wf-lien" data-act="ouvrir" data-panneau="strategie">${ico('chess')} Ouvrir la stratégie</button>`}
+      <p class="wf-obj-aide">${esc(geste(e.aide))}</p>
+      <div class="wf-obj-suite">${ico('unlock')}<span>Ouvre : <b>${esc(ETAPES[n].nom)}</b><small>sinon, tout seul dans ${duree(reste)}</small></span></div>
     </div>`;
+    return;
+  }
+  const { rang, total } = monRang();
+  const c = conseils(S)[0];
+  el.innerHTML = `${tete('bullseye', `But : faire de ${esc(S.moi.nom)} la 1<sup>re</sup> puissance mondiale`, rang ? `Vous êtes <b>${rang}<sup>e</sup></b> sur ${total} au classement` : 'Classement en cours de calcul…')}
+    <div class="wf-obj-corps">
+      <div class="wf-obj-actuel">${ico('bullseye')}<div><b>Missions du jour</b><p>${esc(c?.titre || 'Le pays est bien tenu.')}${c ? ' : ' + esc(c.texte) : ''}</p></div></div>
+      <ol class="wf-obj-liste">${missionsCourtes(S)}</ol>
+      <button class="wf-lien" data-act="ouvrir" data-panneau="strategie">${ico('chess')} Ouvrir la stratégie</button>
+    </div>`;
+}
+
+/** Une etape vient de s'ouvrir : on montre ce qui est nouveau. */
+S.menusNeufs = new Set();
+function annoncerEtape() {
+  if (!S.moi || S.moi.elimine) return;
+  const n = etape(S), vue = +memo('etape_vue') || 0;
+  if (!vue) { memo('etape_vue', String(n)); return; }
+  if (n <= vue || tutoEtape >= 0 || !tutoFait() || !$('#wf-modale').hidden || !$('#wf-bataille').hidden) return;
+  memo('etape_vue', String(n));
+  for (let k = vue + 1; k <= n; k++) for (const [id] of MENU) if (voitMenu(S, id) && !voitMenu({ moi: { etape: k - 1 } }, id)) S.menusNeufs.add(id);
+  majMenu();
+  son('victoire');
+  tutoListe = Array.from({ length: n - vue }, (_, k) => bulleEtape(vue + 1 + k));
+  tutoEtape = 0;
+  afficherTuto();
 }
 // ══════════════════════════════════════════════════════════════════
 // Pendant votre absence : ce qui a change depuis la derniere visite
@@ -1348,43 +1356,30 @@ try { const o = localStorage.getItem('wf-obj-reduit'); if (o != null) S.objRedui
 // ══════════════════════════════════════════════════════════════════
 // Tutoriel : visite guidee de l'interface, etape par etape
 // ══════════════════════════════════════════════════════════════════
-const TUTO = [
+const ACCUEIL = [
   { cible: null, ico: 'earth-europe', titre: () => `Bienvenue, dirigeant de ${S.moi?.nom || 'votre pays'} !`,
-    texte: () => `Vous dirigez un vrai pays, sur la vraie carte du monde. Les autres pays sont dirigés par d'<b>autres joueurs</b>, et le monde continue de tourner quand vous êtes absent.<br><br><b>Le but :</b> faire de votre pays la <b>première puissance mondiale</b> au classement, par l'économie, la science, la diplomatie… ou la guerre.` },
+    texte: () => `Vous dirigez un vrai pays, face à d'<b>autres joueurs</b>. Le monde continue de tourner quand vous êtes absent.<br><br><b>Le but :</b> devenir la <b>première puissance mondiale</b>. On commence simplement : le reste du jeu s'ouvrira petit à petit.` },
   { cible: '#wf-resbar', ico: 'coins', titre: () => 'Vos ressources',
-    texte: () => `Crédits, minerais, électricité, population… Vos bâtiments les produisent chaque seconde. Le chiffre vert indique ce que vous gagnez par minute. Passez la souris dessus pour le détail.` },
-  { cible: '#wf-carte-3d', ico: 'hand-pointer', titre: () => 'Construire',
-    texte: () => `<b>Clic gauche</b> sur une de vos cases : un menu rond s'ouvre pour <b>construire</b> (mine, usine, caserne…), améliorer ou produire des troupes.<br><br>Pour vous déplacer : <b>glissez</b> la carte, <b>molette</b> pour zoomer, <b>clic droit + glisser</b> pour pivoter.`, centre: true },
-  { cible: null, ico: 'industry', titre: () => 'Les bâtiments', large: true,
-    texte: () => `Chaque bâtiment a un rôle. Faites défiler la liste : ceux marqués d'un cadenas se débloquent par la <b>recherche</b> (menu Mon pays).`,
-    liste: listeBatimentsTuto },
-  { cible: '#wf-troupes', ico: 'person-military-rifle', titre: () => 'Vos troupes',
-    texte: () => `Votre réserve de troupes se remplit toute seule. <b>Clic droit</b> sur une case : une partie de vos troupes y part (réglez la part avec le curseur).<br>• Terre libre : vous l'annexez.<br>• Pays en guerre avec vous : vous l'envahissez.` },
-  { cible: '[data-panneau="population"]', ico: 'people-group', titre: () => 'Votre population',
-    texte: () => `Chaque case a des <b>habitants</b>, même avant d'être annexée : en la prenant, vous les récupérez.<br>• Vos bâtiments ont besoin d'<b>ouvriers</b>.<br>• Un <b>soldat est un habitant</b> : il passe par la caserne avant de servir.<br>• Une <b>prime de natalité</b> fait naître plus d'enfants.<br>• Les provinces d'une autre <b>religion</b> peuvent se révolter (mode de carte « Religions »).<br>1 jour réel = 2 ans dans le jeu.` },
-  { cible: '#wf-menu', ico: 'bars', titre: () => 'Le menu',
-    texte: () => `<b>Mon pays</b> : économie et recherche. <b>Usines</b> : fabriquer des produits. <b>Armées</b>, <b>Alliances</b> (blocs), <b>Marché</b> pour acheter et vendre, <b>Classement</b> et <b>Messages</b>.` },
-  { cible: '.wf-menu-item[data-panneau="strategie"]', ico: 'chess', titre: () => 'Votre stratégie',
-    texte: () => `Choisissez une <b>politique</b> et une <b>ambition</b>, accomplissez les <b>missions du jour</b>, et tranchez les <b>décisions</b> qui se présentent. Votre <b>conseiller</b> vous signale ce qui ne va pas.` },
-  { cible: '#wf-objectifs', ico: 'bullseye', titre: () => 'Vos objectifs',
-    texte: () => `Ici, l'objectif suivant vous dit quoi faire et comment. Suivez-les un par un : ils vous apprennent tout le jeu.` },
-  { cible: '[data-panneau="aide"]', ico: 'book-open', titre: () => 'Besoin d\'aide ?',
-    texte: () => `Le <b>Guide</b> explique chaque règle en détail. Vous pouvez revoir ce tutoriel à tout moment depuis le Guide ou vos objectifs. Bonne partie !` },
+    texte: () => `Les <b>crédits</b> et les <b>minerais</b> servent à construire. Le chiffre vert indique ce que vous gagnez par minute.` },
+  { cible: '#wf-carte-3d', ico: 'hand-pointer', titre: () => 'Construire', centre: true, large: true,
+    texte: () => `<b>Glissez</b> la carte pour vous déplacer, <b>molette</b> pour zoomer.<br><b>Clic gauche</b> sur une de vos cases : un menu rond s'ouvre pour <b>construire</b>. Vos premiers bâtiments :`,
+    liste: () => listeBatimentsTuto(1) },
+  { cible: '#wf-objectifs', ico: 'bullseye', titre: () => 'Votre objectif',
+    texte: () => `Un seul objectif à la fois, avec la marche à suivre. Chaque objectif atteint ouvre une nouvelle partie du jeu. Bonne partie !` },
 ];
-/** Liste des batiments constructibles, par categorie, pour le tutoriel. */
-function listeBatimentsTuto() {
-  if (!S.defs) return '';
-  const techs = new Map((S.defs.techs || []).map(t => [t.id, t.nom]));
-  const cats = new Map();
-  for (const b of S.defs.batiments) {
-    if (!b.constructible) continue;
-    if (!cats.has(b.categorie)) cats.set(b.categorie, []);
-    cats.get(b.categorie).push(b);
-  }
-  return `<div class="wf-tuto-liste">${[...cats].map(([c, l]) => `<h4>${esc(tr(c))}</h4>${l.map(b => `
-    <div class="wf-tuto-bat"><span class="wf-tuto-bat-ic">${ico(b.icone)}</span><div><b>${esc(b.nom)}</b>${b.tech ? `<em>${ico('lock')} ${esc(techs.get(b.tech) || b.tech)}</em>` : ''}
-    <small>${esc(b.desc)}</small></div></div>`).join('')}`).join('')}</div>`;
+/** Bulle qui presente ce que l'etape n vient d'ouvrir. */
+function bulleEtape(n) {
+  const e = ETAPES[n - 1];
+  const bats = nouveauxBatiments(S, n);
+  return { cible: e.cible ? `.wf-menu-item[data-panneau="${e.cible}"]` : null, ico: e.ico, large: bats.length > 1, titre: () => `Nouveau : ${e.nom}`, texte: () => e.ouvre, liste: bats.length ? () => listeBatimentsTuto(n) : null };
 }
+/** Batiments qui apparaissent a une etape, et a quoi ils servent. */
+function listeBatimentsTuto(n) {
+  return `<div class="wf-tuto-liste">${nouveauxBatiments(S, n).map(b => `
+    <div class="wf-tuto-bat"><span class="wf-tuto-bat-ic">${ico(b.icone)}</span><div><b>${esc(b.nom)}</b>
+    <small>${esc(b.desc)}</small></div></div>`).join('')}</div>`;
+}
+let tutoListe = ACCUEIL;
 let tutoEtape = -1;
 const tutoFait = () => { try { return !!localStorage.getItem('wf-tuto-fait'); } catch (x) { return true; } };
 
@@ -1392,11 +1387,13 @@ function lancerTuto(force = false) {
   if (!force && tutoFait()) return;
   if (!$('#wf-modale').hidden) return; // une fenetre est deja ouverte
   S.menuReduit = false; appliquerHud(); memoriserHud();
+  // Revoir le tutoriel : l'accueil, puis tout ce qui est deja ouvert.
+  tutoListe = force ? [...ACCUEIL, ...Array.from({ length: etape(S) - 1 }, (_, k) => bulleEtape(k + 2))] : ACCUEIL;
   tutoEtape = 0;
   afficherTuto();
 }
 function etapeTuto(d) {
-  tutoEtape = Math.max(0, Math.min(TUTO.length - 1, tutoEtape + d));
+  tutoEtape = Math.max(0, Math.min(tutoListe.length - 1, tutoEtape + d));
   afficherTuto();
 }
 function finTuto() {
@@ -1406,22 +1403,22 @@ function finTuto() {
 }
 function afficherTuto() {
   const z = $('#wf-tuto');
-  const e = TUTO[tutoEtape];
+  const e = tutoListe[tutoEtape];
   if (!e) return finTuto();
   const cible = e.cible ? document.querySelector(e.cible) : null;
   if (PETIT_ECRAN.matches && cible?.closest('.wf-side')) cible.scrollIntoView({ block: 'nearest', inline: 'center' });
   const visible = cible && !cible.hidden && cible.offsetParent !== null;
   const r = visible ? cible.getBoundingClientRect() : null;
-  const der = tutoEtape === TUTO.length - 1;
+  const der = tutoEtape === tutoListe.length - 1;
   z.hidden = false;
   z.innerHTML = `${r && !e.centre ? `<div class="wf-tuto-trou" style="left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>` : '<div class="wf-tuto-voile"></div>'}
     <div class="wf-tuto-bulle" role="dialog" aria-live="polite">
-      <div class="wf-tuto-tete">${ico(e.ico)}<b>${e.titre()}</b><span>${tutoEtape + 1}/${TUTO.length}</span></div>
+      <div class="wf-tuto-tete">${ico(e.ico)}<b>${e.titre()}</b><span>${tutoEtape + 1}/${tutoListe.length}</span></div>
       <p>${geste(e.texte())}</p>${e.liste ? e.liste() : ''}
       <div class="wf-tuto-boutons">
-        <button class="wf-lien" data-act="tuto_fin">Passer</button>
+        ${der ? '<i></i>' : '<button class="wf-lien" data-act="tuto_fin">Passer</button>'}
         <span>${tutoEtape > 0 ? `<button class="wf-btn petit secondaire" data-act="tuto_precedent">Précédent</button>` : ''}
-        <button class="wf-btn petit" data-act="${der ? 'tuto_fin' : 'tuto_suivant'}">${der ? 'Jouer !' : 'Suivant'}</button></span>
+        <button class="wf-btn petit" data-act="${der ? 'tuto_fin' : 'tuto_suivant'}">${der ? (tutoListe[0] === ACCUEIL[0] ? 'Jouer !' : 'Compris') : 'Suivant'}</button></span>
       </div>
     </div>`;
   // Bulle a cote de l'element vise (a droite, sinon en dessous), ou au centre.
@@ -1471,7 +1468,7 @@ function ouvrirChoixPays(refonder = false) {
     liste.sort((a, b) => loinDeLAmi(a) - loinDeLAmi(b));
     liste.filter(p => !dirigeant(p.k) && !occupe(p)).slice(0, 5).forEach(p => voisins.add(p.k));
   }
-  modale(`<div class="wf-modale-tete">${ico('earth-europe')}<div><h2>${refonder ? 'Reprendre un pays' : 'Choisissez votre pays'}</h2><p>Vous dirigez un vrai pays et tout son territoire, outre-mer compris, face aux autres joueurs. Un pays déjà dirigé ne peut pas être pris. ${libres} pays libres sur ${liste.length}. Les ressources sont celles du vrai pays : pétrole, minerais (fer, charbon, cuivre), uranium et minéraux rares (terres rares, or, cobalt, lithium).</p></div></div>
+  modale(`<div class="wf-modale-tete">${ico('earth-europe')}<div><h2>${refonder ? 'Reprendre un pays' : 'Choisissez votre pays'}</h2><p>Vous dirigez tout son territoire, avec ses vraies ressources, face aux autres joueurs. ${libres} pays libres sur ${liste.length}.</p></div></div>
     ${ami ? `<div class="wf-ami">${ico('user-plus')}<div><b>${esc(ami.joueur)} vous invite.</b> Les pays libres les plus proches de ${esc(ami.nom)} sont en tête de liste. En arrivant, vous recevez ${fmt(ami.bonus[0])} crédits, ${fmt(ami.bonus[1])} minerais et ${ami.bonus[2]} d'influence.</div></div>` : ''}
     <div class="wf-form">
       <div class="wf-pays-outils"><input id="f-recherche" placeholder="Rechercher un pays (ex. : France, Japon…)" autocomplete="off">
@@ -1484,7 +1481,8 @@ function ouvrirChoixPays(refonder = false) {
       }).join('')}</div>
       <input type="hidden" id="f-pays" value="">
       <p class="wf-pays-choisi" id="f-choisi">Aucun pays choisi.</p>
-      ${refonder ? '' : `<label>Devise <small>(facultatif)</small><input id="f-devise" maxlength="80" placeholder="Ex. : Liberté, égalité, fraternité"></label>
+      ${refonder ? '' : `<details class="wf-sujet"><summary>${ico('palette')} Personnaliser (facultatif) : couleur, emblème, spécialité</summary><div>
+      <label>Devise<input id="f-devise" maxlength="80" placeholder="Ex. : Liberté, égalité, fraternité"></label>
       <label>Couleur</label>
       <div class="wf-palette">${d.couleurs.map(c => `<button class="wf-pastille ${c === couleur ? 'actif' : ''}" style="--c:${c}" data-act="choisir" data-groupe="f-couleur" data-val="${c}"></button>`).join('')}
         <input type="color" id="f-couleur" value="${couleur}"></div>
@@ -1493,7 +1491,7 @@ function ouvrirChoixPays(refonder = false) {
       <input type="hidden" id="f-embleme" value="${d.emblemes[0]}">
       <label>Spécialisation nationale</label>
       <div class="wf-spes">${d.specialisations.map((s, k) => `<button class="wf-spe ${k === 0 ? 'actif' : ''}" data-act="choisir" data-groupe="f-spe" data-val="${s.id}">${ico(s.icone)}<b>${esc(s.nom)}</b><small>${esc(s.desc)}</small></button>`).join('')}</div>
-      <input type="hidden" id="f-spe" value="${d.specialisations[0].id}">`}
+      <input type="hidden" id="f-spe" value="${d.specialisations[0].id}"></div></details>`}
     </div>
     <div class="wf-boutons fin">${refonder ? '<button class="wf-btn secondaire" data-act="fermer_modale">Plus tard</button>' : `<button class="wf-btn secondaire" data-act="observer">${ico('eye')} Observer d'abord</button>`}
     <button class="wf-btn" data-act="${refonder ? 'refonder' : 'rejoindre'}">${ico('flag')} Prendre ce pays</button></div>`, { large: true });
@@ -1609,6 +1607,10 @@ const ACTIONS = {
   },
   choisir_reprise: () => ouvrirChoixPays(true),
   tuto: () => lancerTuto(true),
+  tout_ouvrir: () => confirmer('Tout ouvrir maintenant ?', 'Tous les menus et tous les bâtiments apparaissent d\'un coup. On ne peut pas revenir en arrière.', 'Tout ouvrir', async () => {
+    const r = await agir('tout_ouvrir');
+    if (r.ok) memo('etape_vue', String(TOUT));
+  }),
   tuto_suivant: () => etapeTuto(+1),
   tuto_precedent: () => etapeTuto(-1),
   tuto_fin: () => finTuto(),
@@ -2058,7 +2060,8 @@ document.addEventListener('keydown', e => {
     return;
   }
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= MENU.length && !e.ctrlKey && !e.altKey) ouvrirPanneau(MENU[n - 1][0]);
+  const visibles = menuVisible();
+  if (n >= 1 && n <= visibles.length && !e.ctrlKey && !e.altKey) ouvrirPanneau(visibles[n - 1][0]);
 });
 
 // Boutons de mode de carte

@@ -263,14 +263,24 @@ export class Carte {
     this.teintes = new THREE.DataTexture(new Uint8Array(lt * ht * 4), lt, ht, THREE.RGBAFormat, THREE.UnsignedByteType);
     this.teintes.magFilter = this.teintes.minFilter = THREE.NearestFilter;
     this.teintes.needsUpdate = true;
+    // Vue de loin : proprietaire (2 octets), vrai pays et terre ou mer de
+    // chaque case. Le sol y dessine lui-meme les frontieres et les cotes :
+    // elles ne peuvent pas se decaler du relief allege.
+    this.donnees = new THREE.DataTexture(new Uint8Array(lt * ht * 4), lt, ht, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.donnees.magFilter = this.donnees.minFilter = THREE.NearestFilter;
+    this.couleursPays = new THREE.DataTexture(new Uint8Array(1024 * 4), 1024, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.couleursPays.magFilter = this.couleursPays.minFilter = THREE.NearestFilter;
+    this.rangPays = new Map();
     const [vr, vg, vb] = sombre ? [0.06, 0.08, 0.1] : [0.86, 0.89, 0.92];
     const uniformes = this.uniformesSol = {
       tCases: { value: this.teintes }, uVoile: { value: new THREE.Vector3(vr, vg, vb) },
       uR: { value: R }, uL: { value: this.g.l }, uH: { value: this.g.h },
-      uGrille: { value: 0 }, uGrilleCoul: { value: new THREE.Color(sombre ? 0xffffff : 0x1c2a1c) },
+      tPays: { value: this.donnees }, tCoul: { value: this.couleursPays }, uLoin: { value: 0 }, uTrait: { value: 1.4 },
+      uGrille: { value: 0 }, uGrilleCoul: { value: new THREE.Color(sombre ? 0xffffff : 0x1c2a1c) }, uTerre: { value: new THREE.Color(sombre ? 0x5c6b45 : 0x8a9a62) },
     };
     this.matSol = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
-    this.matSol.onBeforeCompile = sh => {
+    this.matLoin = this.matSol.clone();
+    const adapter = loin => sh => {
       Object.assign(sh.uniforms, uniformes);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
@@ -288,11 +298,28 @@ vPosMonde = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
 uniform sampler2D tCases;
 uniform vec3 uVoile;
 uniform float uR, uL, uH, uGrille;
-uniform vec3 uGrilleCoul;
+uniform vec3 uGrilleCoul, uTerre;
 varying vec3 vPosMonde;
-varying float vHaut;`)
+varying float vHaut;${loin ? `
+uniform sampler2D tPays, tCoul;
+uniform float uLoin, uTrait;
+uniform mat4 projectionMatrix;
+// Donnees de la case sous un point du sol (0 hors de la carte).
+vec4 donneesCase(vec2 m) {
+  vec2 p = m / uR;
+  float q = 0.5773503 * p.x - p.y / 3.0, r = 0.6666667 * p.y;
+  vec3 c = vec3(q, -q - r, r), rc = floor(c + 0.5), dd = abs(rc - c);
+  if (dd.x > dd.y && dd.x > dd.z) rc.x = -rc.y - rc.z; else if (dd.y > dd.z) rc.y = -rc.x - rc.z; else rc.z = -rc.x - rc.y;
+  float row = rc.z, col = rc.x + (row - mod(row, 2.0)) * 0.5;
+  if (col < 0.0 || row < 0.0 || col >= uL || row >= uH) return vec4(0.0);
+  float ci = row * uL + col;
+  return floor(texelFetch(tPays, ivec2(int(mod(ci, 1024.0)), int(floor(ci / 1024.0))), 0) * 255.0 + 0.5);
+}` : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-if (vHaut > -0.05) {
+${loin ? `vec4 ici = donneesCase(vPosMonde.xz);
+bool terre = ici.a > 0.5;
+if (uLoin > 0.5 && terre) diffuseColor.rgb = mix(uTerre, diffuseColor.rgb, smoothstep(-0.05, 0.12, vHaut));
+if (vHaut > -0.05 || (uLoin > 0.5 && terre)) {` : 'if (vHaut > -0.05) {'}
   vec2 p = vPosMonde.xz / uR;
   float q = 0.5773503 * p.x - p.y / 3.0, r = 0.6666667 * p.y;
   vec3 c = vec3(q, -q - r, r), rc = floor(c + 0.5), dd = abs(rc - c);
@@ -316,14 +343,39 @@ if (vHaut > -0.05) {
       diffuseColor.rgb = mix(diffuseColor.rgb, uGrilleCoul, (1.0 - smoothstep(0.0, w * 1.5, -sdf)) * uGrille);
     }
   }
-}`);
+}
+${loin ? `gl_FragDepth = gl_FragCoord.z;
+if (uLoin > 0.5) {
+  // Frontieres : le trait fait la meme largeur a l'ecran a tout recul.
+  if (terre) {
+    vec2 ax = dFdx(vPosMonde.xz) * uTrait, ay = dFdy(vPosMonde.xz) * uTrait;
+    float nation = 0.0, reel = 0.0;
+    for (int k = 0; k < 8; k++) {
+      float a = 0.7853982 * float(k);
+      vec4 v = donneesCase(vPosMonde.xz + ax * cos(a) + ay * sin(a));
+      if (v.r != ici.r || v.g != ici.g) nation += 1.0;
+      if (v.b != ici.b && v.b > 0.5 && ici.b > 0.5) reel += 1.0;
+    }
+    float moi = ici.r + ici.g * 256.0;
+    if (nation > 0.0 && moi > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, texelFetch(tCoul, ivec2(int(moi), 0), 0).rgb, min(1.0, nation / 3.0));
+    else if (reel > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.011, 0.013, 0.015), min(1.0, reel / 3.0) * 0.38);
+  }
+  // Cotes exactes : une case de terre passe au-dessus de la mer, une case
+  // de mer passe dessous, quel que soit le relief allege.
+  if (terre ? vHaut < 0.04 : vHaut > -0.05) {
+    vec4 e = projectionMatrix * viewMatrix * vec4(vPosMonde.x, terre ? 0.04 : -0.4, vPosMonde.z, 1.0);
+    gl_FragDepth = clamp(e.z / e.w * 0.5 + 0.5, 0.0, 1.0);
+  }
+}` : ''}`);
     };
+    this.matSol.onBeforeCompile = adapter(false);
     this.matSol.customProgramCacheKey = () => 'sol-wfront';
-    // Carte lointaine : meme materiau. De pres, elle est un peu abaissee
+    this.matLoin.onBeforeCompile = adapter(true);
+    this.matLoin.customProgramCacheKey = () => 'sol-wfront-loin';
+    // Carte lointaine. De pres, elle est un peu abaissee
     // (voir majTuiles) pour que les tuiles detaillees passent devant. Pas de
     // decalage de profondeur : vu en biais et de loin, il repoussait tout
     // le sol derriere la mer.
-    this.matLoin = this.matSol;
 
     // ── Carte lointaine : tout le monde, allegee (vue d'ensemble) ──
     const surface = (this.largeurMonde + LX * 3) * (this.hauteurMonde + LZ * 3);
@@ -521,6 +573,10 @@ if (vHaut > -0.05) {
     // apparaissent par-dessus au fur et a mesure, sans trou ni attente.
     this.groupes.tuiles.visible = pres;
     this.reliefLoin.position.y = pres ? -0.12 : 0;
+    // De loin, le sol dessine les frontieres ; de pres, des rubans.
+    this.groupes.bords.visible = this.groupes.frontieres.visible = pres;
+    this.uniformesSol.uLoin.value = pres ? 0 : 1;
+    this.uniformesSol.uTrait.value = Math.max(1, 1.3 * this.ratio);
     if (!pres) return;
     const T = this.TUILE, ox = -LX * 1.5, oz = -LZ * 1.5;
     const [x0, x1, z0, z1] = this.zoneVisible();
@@ -589,6 +645,22 @@ if (vHaut > -0.05) {
     const o = 4 * i;
     if (col) { d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2]; }
     d[o + 3] = Math.round(a * 127) + brume;
+    const e = this.donnees.image.data, rg = this.proprio[i] >= 0 ? this.rang(this.proprio[i], rgb) : 0;
+    e[o] = rg & 255; e[o + 1] = rg >> 8; e[o + 2] = this.regions ? this.regions[i] : 0; e[o + 3] = t.terre ? 255 : 0;
+  }
+
+  /** Rang d'un pays dans la petite palette lue par le sol (couleur du trait). */
+  rang(id, rgb) {
+    let r = this.rangPays.get(id);
+    if (r === undefined) {
+      const pa = this.pays.get(id);
+      if (!pa) return 0;
+      r = 1 + this.rangPays.size % 1023;
+      this.rangPays.set(id, r);
+      this.couleursPays.image.data.set(rgb(pa.couleur), r * 4);
+      this.couleursPays.needsUpdate = true;
+    }
+    return r;
   }
 
   couleurRgb() {
@@ -599,8 +671,9 @@ if (vHaut > -0.05) {
   // ── Couleurs : teinte de la nation, brouillard, zone de tir ───────
   recolorer() {
     const n = this.g.n, d = this.teintes.image.data, rgb = this.couleurRgb();
+    this.rangPays.clear(); // couleurs peut-etre changees
     for (let i = 0; i < n; i++) this.teinteCase(i, d, rgb);
-    this.teintes.needsUpdate = true;
+    this.teintes.needsUpdate = this.donnees.needsUpdate = true;
     this.couleursSales = false;
     this.casesSales = null;
     this.derniereTeinte = performance.now();
@@ -613,14 +686,16 @@ if (vHaut > -0.05) {
     const lignes = new Set();
     for (const i of liste) { this.teinteCase(i, d, rgb); lignes.add(i >> 10); }
     const gl = this.renderer.getContext();
-    const tex = this.renderer.properties.get(this.teintes).__webglTexture;
-    if (!tex) { this.teintes.needsUpdate = true; return; }
-    this.renderer.state.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    for (const r of lignes) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r, 1024, 1, gl.RGBA, gl.UNSIGNED_BYTE, d.subarray(r * 4096, (r + 1) * 4096));
+    for (const t of [this.teintes, this.donnees]) {
+      const tex = this.renderer.properties.get(t).__webglTexture;
+      if (!tex) { t.needsUpdate = true; continue; }
+      this.renderer.state.bindTexture(gl.TEXTURE_2D, tex);
+      for (const r of lignes) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r, 1024, 1, gl.RGBA, gl.UNSIGNED_BYTE, t.image.data.subarray(r * 4096, (r + 1) * 4096));
+    }
     this.derniereTeinte = performance.now();
   }
 

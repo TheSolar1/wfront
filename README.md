@@ -18,6 +18,7 @@ A multiplayer strategy and war game in the browser: you lead a country, grow it,
 | **Real-time war** | Pathfinding movement, assaults, terrain and fortification bonuses, ranged bombardment, air raids with interception (batteries, AA, enemy fighters), interceptable missiles, nuclear strikes (irradiated zone, global alert), capital capture and government relocation, amphibious operations. |
 | **Diplomacy** | War, peace, non-aggression pacts, resource aid, espionage (sabotage, tech theft, destabilization), new countries cannot be attacked for 7 days unless they attack first, and declaring war on a much smaller country costs influence and opinion. |
 | **Vassals** | A losing country may choose to surrender: it keeps its territory, pays 10% of its credits to its overlord and follows it to war, until it pays a ransom or revolts. |
+| **Getting started** | A new country only sees the basics; eight short goals (or a little time) open research, troops, industry, diplomacy, government, the modern army and nuclear power one after the other. Display only: the rules are the same for everyone, and Settings can open everything at once |
 | **Strategy** | Policies (one per domain, each with a trade-off; more slots as you research), national ambitions with three tiers of permanent bonuses, decisions to take every few hours (the safe option is chosen for you after 12 hours), three daily missions, medals, and an adviser that points out what needs attention. |
 | **World politics** | Trade agreements that pay both sides, embargoes, a World Council where nations vote on resolutions (sanctions, peacekeepers, truce, nuclear ban…), nine great projects that exist only once in the world, and peace terms (reparations, returned provinces) followed by a 24-hour truce. |
 | **Pacing** | Early technologies take minutes, late ones hours; the whole tree takes about a week of good play, then the nuclear project at least 14 real days. Buildings cost more the more you own of the same type. `cargo test --release partie_type -- --ignored --nocapture` simulates two weeks of play. |
@@ -183,6 +184,7 @@ src/
   jeu.rs     rules: economy, construction, research, movement, combat,
              raids, missiles, diplomacy, blocs, market, espionage
   strategie.rs   policies, ambitions, decisions, missions, medals
+  etapes.rs      progressive unlocking: 8 steps, their goals and time limits
   vassaux.rs     surrender, tribute, ransom, revolt, who follows whom to war
   equilibre.rs   newcomer protection, giants' penalty, weekly ranking
   diplomatie.rs  trade, embargoes, World Council, great projects, peace terms
@@ -207,6 +209,7 @@ static/
   js/modeles.js        detailed 3D models of the 33 buildings (windows, roofs, tanks, vehicles…)
   js/panneaux.js       panels (country, construction, armies, research…)
   js/strategie.js      strategy and diplomacy panels
+  js/etapes.js         what each unlocking step shows (menus, buildings, resources)
   js/logistique.js     roads, railways, trains and fleets on the map
   js/commandement.js   generals, satellites, blockades
   js/gazette.js        newspaper, public country pages, invitations
