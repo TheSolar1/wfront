@@ -256,6 +256,12 @@ pub struct Pays {
     /// Politiques, decisions, missions, ambition, medailles (strategie.rs).
     #[serde(default)]
     pub strat: crate::strategie::Strategie,
+    #[serde(default)]
+    pub reseau: crate::routes::EtatReseau,
+    #[serde(default)]
+    pub generaux: Vec<crate::generaux::General>,
+    #[serde(default)]
+    pub satellites: Vec<crate::satellites::Satellite>,
     /// Niveaux de batiments par type (recopie du bilan, pour les prix).
     #[serde(default)]
     pub nb_bat: BTreeMap<String, u32>,
@@ -355,6 +361,9 @@ pub struct MissileVol {
     /// Ogive : conventionnelle, sous_munitions, penetrante, thermobarique, nucleaire.
     #[serde(default)]
     pub ogive: String,
+    /// Le pays vise a ete prevenu (satellites.rs).
+    #[serde(default = "vrai")]
+    pub vu: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
@@ -569,6 +578,14 @@ pub struct Monde {
     /// Classement de la semaine (equilibre.rs).
     #[serde(default)]
     pub semaine: crate::equilibre::Semaine,
+    /// Routes et voies ferrees de chaque pays (routes.rs).
+    #[serde(default)]
+    pub routes: BTreeMap<u32, crate::routes::Reseau>,
+    #[serde(default)]
+    pub routes_rev: u64,
+    /// Blocus maritimes (marine.rs).
+    #[serde(default)]
+    pub blocus: Vec<crate::marine::Blocus>,
     #[serde(skip)]
     pub effets: Vec<Effet>,
     /// Carte du monde reel (vrais pays jouables).
@@ -1252,6 +1269,9 @@ impl Monde {
             bots_admin: None,
             diplo: Default::default(),
             semaine: Default::default(),
+            routes: Default::default(),
+            routes_rev: 0,
+            blocus: vec![],
             cours: BTreeMap::new(),
             effets: Vec::new(),
             monde_reel: false,

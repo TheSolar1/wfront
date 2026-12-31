@@ -8,6 +8,7 @@ import { Carte } from './carte.js';
 import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
 import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue, TACTILE, geste } from './langue.js';
+import { nbNavires } from './commandement.js';
 import { suzerainDe, conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
@@ -157,6 +158,7 @@ function recevoirEtat(e) {
     S.classement = e.publics.classement;
     S.diplo = e.publics.diplo || {};
     S.semaine = e.publics.semaine || {};
+    S.blocus = e.publics.blocus || [];
     S.carte.majPublics(e.publics);
   }
   const avant = S.moi;
@@ -1452,6 +1454,22 @@ const val = id => document.getElementById(id)?.value ?? '';
 const selA = () => S.armees.find(x => x.id === S.selArmee);
 
 const ACTIONS = {
+  general_nommer: d => agir('general_nommer', { style: d.style, nom: $('#general-nom')?.value || '' }).then(r => { const c = $('#general-nom'); if (r.ok && c) c.value = ''; }),
+  general_front: d => agir('general_front', { id: +d.id, front: +d.front }),
+  general_renvoyer: d => confirmer('Mettre ce général à la retraite ?', `${esc(d.nom)} quitte l'armée avec toute son expérience.`, 'Mettre à la retraite', () => agir('general_renvoyer', { id: +d.id }), true),
+  satellite_lancer: d => agir('satellite_lancer', { genre: d.genre, ...(d.genre === 'observation' ? { pays: +$('#sat-cible').value } : {}) }),
+  satellite_viser: d => agir('satellite_viser', { id: +d.id, pays: +$('#sat-vise-' + d.id).value }),
+  satellites_voir: () => { ouvrirPanneau('armee', { garder: true }); setTimeout(() => $('#wf-satellites')?.scrollIntoView({ block: 'start' }), 60); },
+  blocus_form: d => {
+    const n = nbNavires(S), p = S.pays.get(+d.pays);
+    modaleOk = () => agir('blocus', { pays: +d.pays, part: +$('#blocus-part').value });
+    modale(`<div class="wf-modale-tete">${ico('anchor')}<h2>Bloquer les ports : ${esc(p?.nom || '?')}</h2></div>
+      <p>Votre flotte se poste devant ses côtes : ses accords commerciaux ne rapportent plus rien, le marché lui coûte 25 % de plus, il ne peut plus débarquer. Elle combat d'abord la flotte restée au port. Vos navires engagés ne protègent plus vos côtes.</p>
+      <div class="wf-form"><label>Navires envoyés<select id="blocus-part">${[1, 0.75, 0.5, 0.25].map(f => `<option value="${f}">${Math.ceil(n * f)} sur ${n}</option>`).join('')}</select></label></div>
+      <div class="wf-boutons fin"><button class="wf-btn secondaire" data-act="fermer_modale">Annuler</button><button class="wf-btn danger" data-act="modale_ok">Envoyer la flotte</button></div>`);
+  },
+  blocus_lever: d => agir('blocus_lever', { pays: +d.pays }),
+  blocus_briser: d => agir('blocus_briser', { pays: +d.pays }),
   ouvrir: d => { if (d.prod) S.prodCase = +d.prod; ouvrirPanneau(d.panneau, { canal: d.canal, garder: !!(d.prod || d.canal) }); },
   fermer_panneau: () => ouvrirPanneau('carte'),
   voir: d => { const i = +d.case; S.carte.centrerSur(i); choisirCase(i); },

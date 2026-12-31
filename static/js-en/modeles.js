@@ -550,6 +550,38 @@ const MODELES = {
     p.push(...immeuble(0.14, 0.06, 0.1, C.creme, 0.14, -0.14, 1, { toit: PAYS }), ...cloture(0.52, 0.48, 0, 0, C.acier, 0.06));
     return p;
   },
+  // Centre spatial : fusee sur son pas de tir, tour ombilicale, hangar, antenne.
+  centre_spatial: () => {
+    const p = [dalle(0.62, 0.58, C.beton), cyl(0.11, 0.13, 0.03, C.betonFonce, 0.08, 0.012, 0.04, 20), cyl(0.05, 0.05, 0.032, C.noir, 0.08, 0.012, 0.04, 16)];
+    p.push(cyl(0.024, 0.026, 0.2, C.blanc, 0.08, 0.05, 0.04, 14), cyl(0.0265, 0.0265, 0.018, PAYS, 0.08, 0.17, 0.04, 14), cyl(0.02, 0.024, 0.09, C.blanc, 0.08, 0.25, 0.04, 14), cone(0.02, 0.055, C.sombre, 0.08, 0.34, 0.04, 14));
+    for (const a of [0.8, 2.37, 3.94, 5.51]) p.push(cyl(0.01, 0.011, 0.12, C.orange, 0.08 + Math.cos(a) * 0.034, 0.05, 0.04 + Math.sin(a) * 0.034, 8), cone(0.01, 0.022, C.blanc, 0.08 + Math.cos(a) * 0.034, 0.17, 0.04 + Math.sin(a) * 0.034, 8));
+    for (const [dx, dz] of [[0, 0], [0.034, 0], [0, 0.034], [0.034, 0.034]]) p.push(barre([0.15 + dx, 0, 0.02 + dz], [0.15 + dx, 0.36, 0.02 + dz], 0.0035, C.rouge, 4));
+    for (let k = 1; k <= 7; k++) p.push(boite(0.042, 0.004, 0.042, C.rouge, 0.167, k * 0.05, 0.037));
+    p.push(boite(0.05, 0.006, 0.012, C.acier, 0.128, 0.27, 0.04), boite(0.05, 0.006, 0.012, C.acier, 0.128, 0.15, 0.04));
+    p.push(boite(0.17, 0.16, 0.15, C.blanc, -0.18, 0.012, -0.16), boite(0.08, 0.13, 0.004, C.toleGris, -0.18, 0.012, -0.083), boite(0.17, 0.012, 0.152, PAYS, -0.18, 0.172, -0.16));
+    p.push(...immeuble(0.14, 0.05, 0.08, C.creme, -0.19, 0.17, 2, { toit: PAYS }), cyl(0.005, 0.007, 0.05, C.acier, 0.22, 0, -0.2, 6), piece(new THREE.SphereGeometry(0.05, 14, 5, 0, Math.PI * 2, 0, 0.9), C.blanc, 0.22, 0.09, -0.19, 0, -2.4, 0));
+    p.push(...cloture(0.6, 0.56, 0, 0, C.acier, 0.07));
+    return p;
+  },
+  // Objets mobiles (pas des batiments). Blanc = couleur du pays (instances).
+  _loco: () => [
+    boite(0.3, 0.03, 0.1, C.noir, 0, 0.012, 0), boite(0.27, 0.075, 0.1, PAYS, -0.01, 0.04, 0), boite(0.09, 0.03, 0.094, PAYS, -0.07, 0.115, 0),
+    piece(new THREE.BoxGeometry(0.03, 0.07, 0.098), PAYS, 0.13, 0.072, 0, 0, 0, 0.35), boite(0.006, 0.022, 0.08, C.vitre, 0.139, 0.082, 0), boite(0.075, 0.02, 0.102, C.vitre, -0.07, 0.118, 0),
+    boite(0.272, 0.012, 0.104, C.jaune, -0.01, 0.055, 0),
+    ...[-0.1, -0.05, 0.05, 0.1].map(x => piece(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 10), C.sombre, x, 0.012, 0, 0, Math.PI / 2)),
+  ],
+  _wagon: () => [
+    boite(0.29, 0.025, 0.09, C.noir, 0, 0.012, 0), boite(0.27, 0.085, 0.1, PAYS, 0, 0.037, 0), boite(0.275, 0.012, 0.104, C.sombre, 0, 0.122, 0),
+    ...[-0.09, 0, 0.09].map(x => boite(0.006, 0.08, 0.104, C.acier, x, 0.038, 0)),
+  ],
+  _navire: () => {
+    const p = [boite(0.44, 0.05, 0.09, '#5d6b78', -0.02, -0.02, 0), piece(new THREE.ConeGeometry(0.0637, 0.16, 4, 1).rotateY(Math.PI / 4).scale(0.56, 1, 1), '#5d6b78', 0.28, 0.005, 0, 0, 0, -Math.PI / 2)];
+    p.push(boite(0.43, 0.004, 0.084, '#7b8894', -0.02, 0.03, 0), boite(0.13, 0.05, 0.066, '#9aa7b2', 0.02, 0.034, 0), boite(0.07, 0.035, 0.056, '#b4bfc8', 0.035, 0.084, 0), boite(0.004, 0.012, 0.05, C.vitre, 0.071, 0.1, 0));
+    p.push(barre([0.02, 0.11, 0], [0.02, 0.2, 0], 0.004, C.acier, 5), boite(0.004, 0.02, 0.05, C.acier, 0.02, 0.16, 0), boite(0.05, 0.05, 0.03, '#8794a0', -0.07, 0.034, 0), cyl(0.012, 0.014, 0.03, C.noir, -0.07, 0.084, 0, 8));
+    p.push(cyl(0.02, 0.022, 0.02, '#8794a0', 0.15, 0.034, 0, 12), barre([0.16, 0.05, 0], [0.24, 0.062, 0], 0.004, C.sombre, 5), boite(0.08, 0.02, 0.05, '#6d7a86', -0.15, 0.034, 0));
+    p.push(boite(0.445, 0.012, 0.092, PAYS, -0.02, 0.012, 0), ...drapeau(-0.22, 0.03, 0, 0.12));
+    return p;
+  },
 };
 
 const cache = new Map();
@@ -567,6 +599,6 @@ export function geometrieBatiment(type, couleurPays) {
 }
 
 /** Liste des bâtiments modélisés (pour la page d'aperçu des modèles). */
-export const TYPES_MODELES = Object.keys(MODELES);
+export const TYPES_MODELES = Object.keys(MODELES).filter(t => t[0] !== '_');
 
 export const materielBatiments = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, metalness: 0.05 });

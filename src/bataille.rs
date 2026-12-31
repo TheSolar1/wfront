@@ -72,6 +72,8 @@ pub fn repartir(m: &mut Monde, dt: f64) {
         let Some(p) = m.pays.get(&d) else { continue };
         let part = p.part_defense.clamp(0.0, 1.0);
         let prio = p.front_prioritaire;
+        // Les renforts arrivent plus vite par la route et le rail.
+        let route = 1.0 + 2.5 * p.reseau.bonus;
         let auto: Vec<(u32, f64)> = ids
             .iter()
             .filter_map(|id| m.attaques.get(id))
@@ -89,7 +91,7 @@ pub fn repartir(m: &mut Monde, dt: f64) {
             };
             let ecart = voulu - a.defense;
             // Les renforts mettent un peu de temps a arriver.
-            let debit = (40.0 + 0.25 * voulu.max(a.defense)) * dt;
+            let debit = (40.0 + 0.25 * voulu.max(a.defense)) * dt * route;
             let reserve = m.pays.get(&d).map(|p| p.troupes).unwrap_or(0.0);
             let n = if ecart > 0.0 { ecart.min(debit).min(reserve) } else { -((-ecart).min(debit)) };
             if n.abs() < 1e-6 {
@@ -117,8 +119,11 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
     let relief = if t.defense >= 0.25 { 0.8 } else { 0.0 };
     let alpins_a = 1.0 + relief * crate::entrainement::part(m, a.de, "alpins");
     let alpins_d = 1.0 + relief * crate::entrainement::part(m, d, "alpins");
-    let fa = multiplicateur(m, a.de, a.troupes, a.mat_att.as_ref(), true) * stock_a * alpins_a;
-    let fd = multiplicateur(m, d, a.defense, a.mat_def.as_ref(), false) * stock_d * alpins_d;
+    // Generaux : force et vitesse du front.
+    let (ga, va) = crate::generaux::apport(m, a.de, a.id, true);
+    let (gd, vd) = crate::generaux::apport(m, d, a.id, false);
+    let fa = multiplicateur(m, a.de, a.troupes, a.mat_att.as_ref(), true) * stock_a * alpins_a * ga;
+    let fd = multiplicateur(m, d, a.defense, a.mat_def.as_ref(), false) * stock_d * alpins_d * gd;
     let (sa, sd) = (a.troupes * fa, a.defense * fd);
     // Qui tient ses positions profite du terrain et des forts.
     let (sa_e, sd_e, kp) = match (a.posture_att, a.posture_def) {
@@ -143,6 +148,8 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
         // Les survivants s'aguerrissent.
         crate::entrainement::combat(m, a.de, a.troupes, dt);
         crate::entrainement::combat(m, d, a.defense, dt);
+        crate::generaux::combat(m, a.de, a.id, dd, dt);
+        crate::generaux::combat(m, d, a.id, da, dt);
         for (pid, morts) in [(a.de, da), (d, dd)] {
             if let Some(p) = m.pays.get_mut(&pid) {
                 p.pop = (p.pop - morts / 1000.0).max(0.0);
@@ -160,7 +167,7 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
     // ── Le front bouge ──
     let e = m.echelle();
     if a.posture_att == 0 && sa_e > sd_e {
-        let vitesse = (0.6 + a.troupes / 250.0).min(5.0) * e * e;
+        let vitesse = (0.6 + a.troupes / 250.0).min(5.0) * e * e * va;
         a.progres = a.progres.max(0.0) + dt * vitesse * (1.0 - sd_e / sa_e);
         while a.progres >= 1.0 {
             a.progres -= 1.0;
@@ -174,7 +181,7 @@ pub fn combat(m: &mut Monde, a: &mut Attaque, dt: f64) -> bool {
             }
         }
     } else if a.posture_def == 1 && sd_e > sa_e && a.defense >= 1.0 {
-        let vitesse = (0.6 + a.defense / 250.0).min(5.0) * e * e;
+        let vitesse = (0.6 + a.defense / 250.0).min(5.0) * e * e * vd;
         a.progres = a.progres.min(0.0) - dt * vitesse * (1.0 - sa_e / sd_e);
         while a.progres <= -1.0 {
             a.progres += 1.0;
@@ -248,6 +255,7 @@ fn user(m: &mut Monde, a: &mut Attaque, camp: usize, morts: f64) {
 /// vainqueur est annonce.
 pub fn fin(m: &mut Monde, a: &Attaque) {
     let Some(d) = a.cible else { return };
+    crate::generaux::fin(m, a);
     if let Some(p) = m.pays.get_mut(&d) {
         if !p.elimine {
             p.troupes += a.defense.max(0.0);

@@ -9,6 +9,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { Grille, melanger, BASE, rle } from './util.js';
 import { geometrieBatiment, materielBatiments } from './modeles.js';
+import { Logistique } from './logistique.js';
 import { Sol, R, LX, LZ, T_NEANT, bruit, fbm, mulberry, definirEchelle } from './sol.js';
 
 // Téléphone / tablette : écran tactile ou petit écran -> rendu allégé.
@@ -197,6 +198,7 @@ export class Carte {
       this.groupes[k] = new THREE.Group();
       this.scene.add(this.groupes[k]);
     }
+    this.logistique = new Logistique(this);
     // Frontieres des vrais pays : apres le relief (altitude), sans bloquer.
     setTimeout(() => this.construireFrontieresReelles(), 0);
   }
@@ -490,8 +492,8 @@ if (vHaut > -0.05) {
     const tuile = { groupe, parCase, cle, tx, tz };
     this.tuiles.set(cle, tuile);
     this.groupes.tuiles.add(groupe);
-    // Pas d'arbres sous les batiments deja construits.
-    for (const i of parCase.keys()) if (this.bat[i]) this.arbresVisibles(i, false);
+    // Pas d'arbres sous les batiments ni sur les routes.
+    for (const i of parCase.keys()) if (this.bat[i] || this.logistique.cases.has(i)) this.arbresVisibles(i, false);
   }
 
   /** Zone du sol visible (rectangle), d'apres les coins de l'ecran. */
@@ -894,6 +896,8 @@ if (vHaut > -0.05) {
     for (const f of e.effets || []) this.effet(f.genre, f.case, f.rayon || 0);
     if (e.nuages) this.majNuages(e.nuages);
     if (e.trous_noirs) this.majTrousNoirs(e.trous_noirs);
+    if (e.routes) this.logistique.recevoir(e.routes);
+    if (e.publics?.blocus) this.logistique.majFlottes(e.publics.blocus);
     if (this.batsSales) {
       for (let i = 0; i < this.g.n; i++) if (this.bat[i]) this.majBatiment(i);
       this.batsSales = false;
@@ -907,6 +911,7 @@ if (vHaut > -0.05) {
     const vu = i => !this.vision || !!this.vision[i];
     this.spritesBat.forEach((g, i) => { g.visible = vu(i); });
     this.spritesDepot.forEach((s, i) => { s.visible = vu(i); });
+    this.logistique.sale = true;
     this.labelsSales = true;
   }
 
@@ -922,7 +927,7 @@ if (vHaut > -0.05) {
   }
 
   majBatiment(i) {
-    this.arbresVisibles(i, !this.bat[i]);
+    this.arbresVisibles(i, !this.bat[i] && !this.logistique.cases.has(i));
     const ancien = this.spritesBat.get(i);
     if (ancien) {
       this.groupes.bats.remove(ancien);
@@ -1530,6 +1535,15 @@ if (vHaut > -0.05) {
       debris(160, 0x80d8ff, 3 + R * 0.5, 2200, 0.16, 4, 700);
       // Vapeur au-dessus du cratere qui se remplit
       fumee(R * 0.5, 1.5, 4000, 1600, 0xb3e5fc);
+    } else if (genre === 'fusee') {
+      // Lancement d'un satellite : la fusee monte dans un panache.
+      const corps = new T.Mesh(new T.CylinderGeometry(0.02, 0.05, 0.5, 10), mat(0xffffff, 1, false));
+      const flamme = new T.Mesh(new T.ConeGeometry(0.06, 0.6, 10).rotateX(Math.PI), mat(0xffb347, 0.95));
+      const h = k => 0.4 + 26 * k * k;
+      corps.position.set(x, y, z); flamme.position.set(x, y, z);
+      anim(corps, 6000, k => { corps.position.y = y + h(k); corps.material.opacity = Math.min(1, 3 * (1 - k)); });
+      anim(flamme, 6000, k => { flamme.position.y = y + h(k) - 0.55; flamme.scale.set(1, 0.8 + 0.5 * Math.random(), 1); flamme.material.opacity = Math.min(0.95, 3 * (1 - k)); });
+      for (let k = 0; k < 9; k++) fumee(0.45 + k * 0.05, 0.4 + k * 0.5, 2600, k * 260, 0xd9d9d9);
     } else if (genre === 'interception') {
       gonfle(sphere(), 900, 1.3, 0.9, 5);
       gonfle(boule(0x40c4ff), 900, 1.3, 0.9, 5);
@@ -1770,6 +1784,7 @@ if (vHaut > -0.05) {
       if (k >= 1) this.anim = null;
     }
     this.animerTrousNoirs(t);
+    this.logistique.image(t);
     // Teintes : au plus 4 fois par seconde (les messages du serveur arrivent
     // chaque seconde, les offensives changent des cases en continu).
     if (performance.now() - (this.derniereTeinte || 0) > 250) {

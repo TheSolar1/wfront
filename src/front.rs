@@ -139,6 +139,9 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
     let bateau = if touche(m, pid, i) {
         None
     } else {
+        if let Some(b) = crate::marine::bloque(m, pid) {
+            return Err(format!("La flotte de {} bloque vos ports : chassez-la avant de débarquer (Diplomatie, Guerres).", m.nom_pays(b.de)));
+        }
         let cotier = m.est_cote(i);
         match depart_bateau(m, pid, i) {
             Some((_, d)) if cotier => Some((i, 4.0 + d as f64 * 1.2)),

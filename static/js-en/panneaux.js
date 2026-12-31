@@ -6,6 +6,7 @@
 // gestionnaire attache ici.
 // ══════════════════════════════════════════════════════════════════
 
+import { blocGeneraux, blocReseau, blocSatellites, blocusDe, generalBataille, menuFlotte, nbNavires } from './commandement.js';
 import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
 import { LANGUE, tr, TACTILE } from './langue.js';
 import { allies as memeCamp, panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
@@ -191,6 +192,8 @@ function panneauPays(S) {
   </table>
   ${m.res[0] <= 0 && b.conso[0] > b.prod[0] ? `<div class="wf-avert">${ico('triangle-exclamation')} Empty treasury: your soldiers are deserting.</div>` : ''}
 
+
+  ${blocReseau(S)}
 
   ${titre('Construction sites', 'helmet-safety', `<small>${m.chantiers.length} in progress</small>`)}
   ${listeChantiers(S)}
@@ -650,6 +653,7 @@ export function fenetreBataille(S) {
       <div class="wf-form ligne"><input type="number" id="front-n-${a.id}" data-garder min="1" step="50" value="${Math.max(50, Math.round((m.troupes || 0) * 0.25 / 50) * 50)}">
         <button class="wf-btn petit" data-act="front_n" data-op="renfort" data-id="${a.id}" title="From your reserve (${fmt(m.troupes)})">${ico('plus')} Send</button>
         <button class="wf-btn petit secondaire" data-act="front_n" data-op="retrait" data-id="${a.id}" ${engages < 1 ? 'disabled' : ''}>${ico('minus')} Withdraw</button></div>
+      ${generalBataille(S, a)}
       ${auto || ''}
       ${!att ? `<label class="wf-case-a-cocher"><input type="checkbox" data-act="front" data-op="priorite" data-id="${a.id}" ${m.front_prioritaire === a.id ? 'checked' : ''}> Priority front (gets the most reinforcements)</label>` : ''}
       ${matBloc}
@@ -844,6 +848,10 @@ function panneauArmee(S) {
   ${blocEntrainement(S)}
 
   ${blocDefense(S)}
+
+  ${blocGeneraux(S)}
+
+  ${blocSatellites(S)}
 
   ${titre('Offensives', 'flag', `<small>${(S.attaques || []).filter(a => a.de === m.id).length}</small>`)}
   <p class="wf-note">${ico('circle-info')} <b>Right-click a tile</b>: you send ${Math.round(S.ratio * 100)} % of your soldiers there (neutral land: your country grows; enemy at war: you invade it; distant coast: landing).</p>
@@ -1436,6 +1444,8 @@ function panneauAide(S) {
   <p>As in OpenFront, your country grows with your <b>troops</b>. <b>Right-click</b> a tile: a share of your reserve (“Send” slider at the bottom left of the map) goes to take it, tile by tile, starting with the one you aimed at. On neutral land, your country grows; in a nation you are at war with, you invade it (its terrain, forts and troops resist); on a distant coast, your troops land from a shipyard. <b>Left-click</b> is for building.</p>
   <h4>${ico('gears')} Ores and crafting</h4>
   <p><b>Quarries</b> (anywhere) and mines extract four resources: ores (iron, copper, bauxite, coal), rare minerals (rare earths, lithium, cobalt, gold), uranium and meteorite fragments (craters, very rare). The <b>refinery</b> turns them into metal, rare earths, uranium, or any of the 118 elements of the periodic table. The <b>factory</b> then assembles more than 100 products, from steel to the black hole: its level sets how complex the recipes can be. Legendary elements decay quickly, as in real life: use them without delay.</p>
+  <h4>${ico('road')} Roads and trains</h4>
+  <p>Your country builds its own <b>roads</b>, then <b>railways</b> to its cities, factories and ports. A building connected to the capital produces 10% more, 20% by rail, and your reinforcements arrive faster. The enemy cuts a line by taking one of its tiles, or for an hour by bombing it. Cut theirs too.</p>
   <h3>${ico('gem')} Resources</h3>
   <p>Each region has its deposits: ore veins (hills, mountains, deserts), uranium (mountains, tundra), rare minerals (forests, hills), and meteorite craters (very rare). A quarry extracts ore anywhere. What you lack can be bought at the <b>world market</b> or negotiated with your allies. <b>Electricity</b> is not stored: if consumption exceeds production, all the buildings that use it slow down.</p>
   <h3>${ico('flask')} Research</h3>
@@ -1444,11 +1454,16 @@ function panneauAide(S) {
   <p>Your <b>soldiers</b> are inhabitants trained at the barracks. <b>Right-click</b> a tile: a share of your soldiers goes there (neutral land: annexation; country at war: invasion; coast: landing). Terrain and <b>fortifications</b> favour the defender. <b>Equipment</b> (tanks, artillery, aircraft, ships) is produced in military buildings or bought at the market: it multiplies the strength of your soldiers in attack and defence, if there are enough of them to crew it. A soldier killed is one inhabitant fewer.</p>
   <h3>${ico('explosion')} Battles</h3>
   <p>Attacking a nation opens a <b>battle</b>: each side commits soldiers, losses fall every second according to the strength of both sides (soldiers, equipment, products), and the front moves forward or back tile by tile. The side that <b>holds</b> benefits from terrain and forts; the side that <b>attacks</b> (or counter-attacks) moves the front. When you are attacked, part of your reserve (50 % by default, adjustable in Army) goes to defend <b>automatically</b>, even offline. When online, the battle window opens: send or withdraw soldiers, commit your equipment, change stance, choose a priority front. Revolts are also put down automatically if you do nothing.</p>
+  <h3>${ico('medal')} Generals</h3>
+  <p>Appoint <b>generals</b> in the Army panel: one at first, then one more for every 3 barracks levels, five at most. Offensive, defensive or fast, each one leads a front, rises through the ranks in battle (brigadier general to marshal) and may not come back. Without orders, they join your fronts on their own.</p>
   <h3>${ico('jet-fighter')} Air force, navy and missiles</h3>
   <p><b>Aircraft</b> go on <b>raids</b> from your nearest air base (click an enemy tile, “Strikes”); surface-to-air batteries and enemy fighters shoot them down. <b>Ships</b> extend the range of landings.</p>
+  <p>At war, your fleet can <b>blockade the ports</b> of an enemy (round menu on its country, or Diplomacy, Wars): its trade agreements earn nothing, the market costs it 25% more and it can no longer land troops. It frees itself by driving off the fleet with its ships and coastal batteries, or by sinking it with anti-ship missiles.</p>
   <h3>${ico('rocket')} Missiles and launchers</h3>
   <p>More than twenty real missiles, each with its price, range and launchers: <b>tactical</b> (GMLRS, ATACMS, Iskander-M), <b>cruise</b> (Tomahawk, SCALP-EG, Kalibr, Kh-101), <b>anti-ship</b> (Exocet, Harpoon, Oniks, BrahMos: they sink enemy ships near coasts), <b>ballistic</b> (DF-21, DF-26), <b>intercontinental</b> (Minuteman III, RS-24 Yars, Trident II, M51) and <b>hypersonic</b> (Kinzhal, Zircon, DF-17, Avangard). They are fired from a <b>silo</b>, a <b>coastal battery</b>, a <b>ship</b> or a <b>submarine</b> (from a shipyard), an <b>aircraft</b> (from an air base) or a <b>mobile launcher</b> (HIMARS, Iskander, strategic TEL) that you must deploy on one of your tiles: a few minutes to set up, and it is destroyed if its tile falls or is hit. When firing, choose the <b>warhead</b>: conventional, cluster (wide area, against troops), penetrating (buildings, silos, launchers), thermobaric (troops and population), or nuclear.</p>
   <p>To defend yourself, produce <b>interceptors</b>: Tamir (Iron Dome), Patriot PAC-3, Aster 30 and S-400 in your surface-to-air batteries, THAAD and GBI in an anti-missile site, SM-3 on your ships. They fire on their own when a missile targets an area they cover, with at most two shots per missile. Each is good against certain classes: nothing really stops a hypersonic missile.</p>
+  <h3>${ico('satellite')} Satellites</h3>
+  <p>The “Space programme” technology unlocks the <b>space centre</b>. An <b>observation</b> satellite shows a whole country and its army; <b>guidance</b> extends the range of your missiles and makes them hard to shoot down; <b>early warning</b> sees launches from the start and gives your interceptors one more try. Without a satellite, a missile is only spotted halfway through its flight, or at a quarter with a radar station.</p>
   <h3>${ico('radiation')} Nuclear weapons</h3>
   <p><b>The final project.</b> Nuclear weapons and the ultimate weapons (antimatter, black hole, zero point) need the “Nuclear deterrence” technology, which only opens once <b>the whole research tree is finished</b>, then takes at least <b>14 days</b> of research: weeks of play.</p>
   <p>A nuclear missile wipes out everything within one tile (buildings destroyed, area irradiated for 30 min) and still hits hard up to two tiles away (half damage, buildings −2 levels, 15 min of irradiation). Each nation hit loses half its population, and the attacker loses 200 influence. Only the <b>missile shield</b> can intercept it. The whole planet is warned at launch.</p>
@@ -2373,6 +2388,7 @@ export function actionsRadiales(S, i) {
         }
         if (tirs.length) items.push({ ico: 'crosshairs', label: 'Fire / Launch', sous: tirs, danger: true });
       }
+      if (b === 'centre_spatial') items.push({ ico: 'satellite', label: 'Satellites', info: `${(m.satellites || []).length} of ${m.satellites_max || 0}`, act: 'satellites_voir' });
       items.push({ ico: 'sliders', label: `Manage: ${d?.nom || b}`, info: 'Production, research, details', act: 'infos_case', data: { case: i } });
       items.push(...menuLanceurs(S, i));
       if (b !== 'capitale') items.push({ ico: 'trash', label: 'Demolish', act: 'demolir', data: { case: i }, danger: true });
@@ -2415,6 +2431,9 @@ export function actionsRadiales(S, i) {
     });
   }
 
+  // Flotte de blocus au large.
+  if (vivant && !t.terre) items.push(...menuFlotte(S, i));
+
   // Autre nation : diplomatie et frappes.
   if (vivant && p && p.id !== m.id && !p.elimine) {
     const allies = memeCamp(S, m, p);
@@ -2434,6 +2453,7 @@ export function actionsRadiales(S, i) {
       { ico: 'masks-theater', label: 'Destabilisation', act: 'espion', data: { pays: p.id, op: 'destabilisation' } },
     ] });
     items.push({ ico: 'handshake', label: `Diplomacy: ${p.nom}`, sous: diplo });
+    if (rel === 'guerre' && nbNavires(S) && !blocusDe(S, m.id, p.id)) items.push({ ico: 'anchor', label: 'Blockade its ports', info: `${nbNavires(S)} ships in port`, act: 'blocus_form', data: { pays: p.id }, danger: true });
 
     if (rel === 'guerre') {
       const frappes = [];

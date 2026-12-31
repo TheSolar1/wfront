@@ -1306,3 +1306,16 @@ body.wf-jeu { overscroll-behavior: none; touch-action: pan-x pan-y; }
   .wf-toasts, body.wf-panneau-ouvert .wf-toasts { top: 100px; }
 }
 @media (max-width: 380px) { .wf-objectifs.reduit .wf-obj-tete small { display: none; } }
+
+/* ── Generaux, satellites, blocus ──────────────────────────────── */
+.wf-etoiles { display: inline-flex; gap: 1px; vertical-align: -1px; margin-left: 4px; }
+.wf-etoiles i { display: inline-flex; color: var(--border); }
+.wf-etoiles i.pleine { color: #d99a1c; }
+.wf-etoiles .ico { width: 11px; height: 11px; }
+.wf-styles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 7px; }
+.wf-styles .wf-btn { height: auto; min-height: 0; padding: 9px 11px; justify-content: flex-start; align-items: flex-start; text-align: left; white-space: normal; }
+.wf-styles .wf-btn span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wf-styles .wf-btn small { font-weight: 400; line-height: 1.35; opacity: .85; }
+.wf-styles .wf-btn .ico { margin-top: 2px; flex: none; }
+.wf-pol .wf-avert { margin: 0; }
+.wf-ligne select.wf-qte { text-align: left; }
