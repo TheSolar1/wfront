@@ -234,6 +234,8 @@ pub fn init(m: &Monde, nom: &str, admin: bool, vitesse: f64, vex_url: &str) -> S
             "file_fabrication": jeu::FILE_FABRICATION,
             "lignes_max": jeu::LIGNES_MAX,
             "prix_plan": jeu::PRIX_PLAN,
+            "strategie": crate::strategie::defs(),
+            "conseil": crate::diplomatie::defs(),
         }
     })
     .to_string()
@@ -308,6 +310,9 @@ pub fn pays_publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Vec<Value> {
                 "score": jeu::scores(p, &b)["global"],
                 "cree": p.cree,
                 "actif": p.actif,
+                "medailles": p.strat.medailles,
+                "ambition": p.strat.ambition,
+                "politiques": p.strat.politiques,
             })
         })
         .collect()
@@ -468,7 +473,8 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
                 Etat::Guerre => "guerre",
                 Etat::Pna => "pna",
             };
-            relations.insert(autre.to_string(), json!({"etat": etat, "depuis": r.depuis, "jusqu": r.jusqu}));
+            relations.insert(autre.to_string(), json!({"etat": etat, "depuis": r.depuis, "jusqu": r.jusqu,
+                "prises": if pid < autre { r.prises } else { [r.prises[1], r.prises[0]] }}));
         }
         for p in &m.propositions {
             if p.a == pid || p.de == pid {
@@ -485,6 +491,9 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
             let o = v.as_object_mut().unwrap();
             o.insert("bilan".into(), json!(b));
             o.insert("scores".into(), jeu::scores(p, &b));
+            o.insert("choix".into(), crate::strategie::vue(p, &b));
+            o.insert("voix".into(), json!(crate::diplomatie::voix(p, &b)));
+            o.insert("accords_max".into(), json!(crate::diplomatie::accords_max(p)));
             o.insert(
                 "mods".into(),
                 json!({
@@ -582,5 +591,6 @@ pub fn publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Value {
         "pays": pays_publics(m, bl),
         "blocs": m.blocs.values().collect::<Vec<_>>(),
         "classement": classement(m, bl),
+        "diplo": crate::diplomatie::vue(m),
     })
 }

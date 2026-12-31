@@ -69,8 +69,11 @@ pub fn forces(m: &Monde, pid: u32) -> Forces {
     let base = soldats.max(100.0);
     // Le niveau des soldats (recrue a elite) multiplie le tout.
     let niveau = crate::entrainement::force(p);
-    f.attaque = (1.0 + (att * f.equipe / base).min(2.0)) * niveau;
-    f.defense = (1.0 + (def * f.equipe / base).min(2.0)) * niveau;
+    // Politiques, ambition, grands projets, resolutions (strategie.rs).
+    let mo = crate::strategie::mods(m, p);
+    use crate::strategie::Mods;
+    f.attaque = (1.0 + (att * f.equipe / base).min(2.0)) * niveau * Mods::f(mo.attaque);
+    f.defense = (1.0 + (def * f.equipe / base).min(2.0)) * niveau * Mods::f(mo.defense);
     f
 }
 

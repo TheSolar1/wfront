@@ -253,6 +253,9 @@ pub struct Pays {
     /// Lanceurs mobiles deployes (missiles.rs).
     #[serde(default)]
     pub lanceurs: Vec<Lanceur>,
+    /// Politiques, decisions, missions, ambition, medailles (strategie.rs).
+    #[serde(default)]
+    pub strat: crate::strategie::Strategie,
 }
 
 /// Lanceur mobile deploye sur une case (HIMARS, Iskander, TEL, sol-air).
@@ -351,27 +354,36 @@ pub struct MissileVol {
     pub ogive: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
 pub enum Etat {
+    #[default]
     Paix,
     Guerre,
     Pna,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Relation {
     pub etat: Etat,
     pub depuis: i64,
     /// Fin du pacte de non-agression (unix s).
     pub jusqu: i64,
+    /// Provinces prises pendant la guerre : [plus petit id, plus grand id].
+    #[serde(default)]
+    pub prises: [u32; 2],
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Proposition {
     pub de: u32,
     pub a: u32,
     pub genre: String,
     pub t: i64,
+    /// Clause d'un traite de paix (diplomatie.rs) et montant des reparations.
+    #[serde(default)]
+    pub clause: String,
+    #[serde(default)]
+    pub montant: f64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -548,6 +560,9 @@ pub struct Monde {
     /// baisse quand on vend, monte quand on achete, revient lentement a 1.
     #[serde(default)]
     pub cours: BTreeMap<String, f64>,
+    /// Accords, embargos, Conseil mondial, grands projets (diplomatie.rs).
+    #[serde(default)]
+    pub diplo: crate::diplomatie::Diplo,
     #[serde(skip)]
     pub effets: Vec<Effet>,
     /// Carte du monde reel (vrais pays jouables).
@@ -1225,6 +1240,7 @@ impl Monde {
             attaques: BTreeMap::new(),
             version: 8,
             bots_admin: None,
+            diplo: Default::default(),
             cours: BTreeMap::new(),
             effets: Vec::new(),
             monde_reel: false,

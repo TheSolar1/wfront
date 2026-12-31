@@ -122,6 +122,14 @@ pub fn cible(p: &Pays, b: &Bilan, guerres: usize) -> (f64, Vec<(String, f64)>) {
     }
     ajoute("Hôpitaux et services", svc);
     ajoute("Victoires", (p.gloire * 0.5).min(15.0));
+    // Politiques, decisions, grands projets, lassitude (strategie.rs).
+    let mut causes: std::collections::BTreeMap<&str, f64> = Default::default();
+    for (nom, v) in &b.mods.opinion {
+        *causes.entry(nom).or_insert(0.0) += if *v < 0.0 { v * k } else { *v };
+    }
+    for (nom, v) in causes {
+        ajoute(nom, v);
+    }
     let total = 60.0 + f.iter().map(|x| x.1).sum::<f64>();
     (total.clamp(0.0, 100.0), f)
 }

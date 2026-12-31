@@ -648,3 +648,26 @@ mod mesure_grande_carte {
         println!("{} pays jouables", jouables);
     }
 }
+
+#[cfg(test)]
+mod rythme {
+    use super::*;
+    /// Mesure du rythme de jeu (pas un test : `cargo test rythme -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn revenus_de_depart() {
+        let regles = Regles { protection_s: 0, vitesse: 1.0, monde_reel: true, largeur_monde: 2124 };
+        let mut m = Monde::generer_monde_reel(2124, 5);
+        for (n, code) in ["FR", "US", "IN", "CH", "NE", "BR"].iter().enumerate() {
+            let k = pays_reels().iter().position(|p| p.code == *code).unwrap() + 1;
+            let uid = 100 + n as i64;
+            jeu::commande(&mut m, &joueur(uid), &json!({"action": "rejoindre", "nom": code, "pays_reel": k, "couleur": COULEURS_PAYS[n], "spe": "industrielle"}), &regles).unwrap();
+        }
+        jeu::tick(&mut m, 1.0);
+        for (pid, b) in jeu::bilans(&m) {
+            let p = &m.pays[&pid];
+            println!("{:14} cases {:6} pop {:8.0}k cr/min +{:7.1} -{:6.1} dont TVA {:6.1} min/min {:5.1} rech/min {:5.1} infl {:4.2} troupes {:6.0}/{:6.0} res {:?} stock {} emplois {:.0} actifs {:.0} opinion {:.0} elec {}/{}",
+                p.nom, b.cases, p.pop, b.prod[0], b.conso[0], b.recettes_tva, b.prod[2], b.recherche, b.influence, p.troupes, b.troupes_max, p.res, b.stock, b.emplois, b.actifs, p.opinion, b.elec_prod, b.elec_cons);
+        }
+    }
+}

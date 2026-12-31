@@ -17,6 +17,7 @@ mod bataille;
 mod defs;
 mod essais;
 mod demographie;
+mod diplomatie;
 mod entrainement;
 mod missiles;
 mod fabrication;
@@ -26,6 +27,7 @@ mod monde;
 mod opinion;
 mod passkey;
 mod reseau;
+mod strategie;
 mod vue;
 
 use axum::{

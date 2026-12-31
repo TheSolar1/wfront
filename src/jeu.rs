@@ -105,6 +105,11 @@ pub struct Bilan {
     pub echelle: f64,
     pub equipage: f64,
     pub equipe: f64,
+    // ── Strategie et diplomatie ──
+    pub mods: crate::strategie::Mods,
+    /// Credits/min des accords commerciaux, en tout et par partenaire.
+    pub commerce: f64,
+    pub partenaires: Vec<(u32, f64)>,
 }
 
 impl Bilan {
@@ -171,6 +176,9 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
 
     for (pid, b) in out.iter_mut() {
         let p = &m.pays[pid];
+        // Politiques, decisions, ambition, projets, resolutions.
+        let mo = crate::strategie::mods(m, p);
+        let fm = crate::strategie::Mods::f;
 
         // ── Electricite ──
         let (mut ep, mut ec) = (0.0, 0.0);
@@ -250,7 +258,9 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
             + 0.15 * b.n("hopital") * ratio
             + if p.a("eco_etat_providence") { 0.2 } else { 0.0 }
             + if spe == "agricole" { 0.4 } else { 0.0 }
-            + fab::effet(&p.stock, "croissance");
+            + fab::effet(&p.stock, "croissance")
+            + mo.croissance;
+        b.croissance = b.croissance.max(0.2);
 
         // ── Production (par minute) ──
         // Le territoire rapporte aussi : 0,15 credit par minute et par case.
@@ -262,7 +272,7 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         if p.a("eco_etat_providence") { mult_cr += 0.10; }
         if spe == "commerciale" { mult_cr += 0.15; }
         mult_cr += fab::effet(&p.stock, "credits");
-        cr *= mult_cr;
+        cr *= mult_cr * fm(mo.credits);
 
         // Plus de nourriture dans le jeu (case gardee pour les numeros).
         let no = 0.0;
@@ -274,13 +284,13 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         let le = (2.0 * b.n("foreuse") + 1.0 * car[3]) * ratio;
         let ur = (8.0 * b.n("mine_uranium") + 4.0 * car[2]) * ratio;
         let tr = (8.0 * b.n("extracteur_tr") + 4.0 * car[1]) * ratio;
-        let mine = if spe == "miniere" { 1.20 } else { 1.0 };
+        let mine = if spe == "miniere" { 1.20 } else { 1.0 } * fm(mo.minerais);
         b.prod = [cr, no, me * mine, le * mine, ur * mine, tr * mine];
 
         // ── Consommation ──
         let mut conso = [0.0; NB_RES];
         if thermique_ok { conso[ME] += 3.0 * b.n("centrale_thermique") * if spe == "energetique" { 0.75 } else { 1.0 }; }
-        let logistique = 1.0 - 0.04 * p.niv("logistique");
+        let logistique = (1.0 - 0.04 * p.niv("logistique")) * fm(mo.entretien);
         for (t, n) in &b.unites {
             if let Some(u) = unite(t) {
                 let n = *n as f64;
@@ -296,7 +306,7 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         if p.a("ind_electronique") { rech *= 1.10; }
         if spe == "scientifique" { rech *= 1.20; }
         rech *= 1.0 + 0.08 * p.niv("sciences");
-        b.recherche = rech;
+        b.recherche = rech * fm(mo.recherche);
 
         let mut infl = 0.3 + 0.5 * b.n("capitale") + 1.5 * b.n("ambassade") * ratio;
         if p.a("dip_traites") { infl += 1.0; }
@@ -304,7 +314,7 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         let mut mult_i = 1.0;
         mult_i += 0.06 * p.niv("rayonnement");
         if spe == "diplomatique" { mult_i += 0.30; }
-        b.influence = infl * mult_i;
+        b.influence = infl * mult_i * fm(mo.influence);
 
         // ── Capacites ──
         b.stock = (3000.0 + 4000.0 * b.n("entrepot")) * (1.0 + 0.12 * p.niv("stockage"));
@@ -319,15 +329,17 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         v += 0.06 * p.niv("productivite");
         if spe == "industrielle" { v += 0.15; }
         v += fab::effet(&p.stock, "construction");
-        b.vitesse = v;
+        b.vitesse = v * fm(mo.vitesse);
         b.slots = (2 + (b.n("usine") as usize) / 3).min(5);
-        b.troupes_max = front::maximum(p, b);
+        b.troupes_max = (front::maximum(p, b) * fm(mo.troupes)).round();
         let f = crate::armee::forces(m, *pid);
         b.mult_attaque = f.attaque;
         b.mult_defense = f.defense;
         b.equipage = f.equipage;
         b.equipe = f.equipe;
+        b.mods = mo;
     }
+    crate::diplomatie::commerce(m, &mut out);
     out
 }
 
@@ -1197,6 +1209,10 @@ pub fn capturer(m: &mut Monde, pid: u32, i: usize) {
         p.stats.cases_conquises += 1;
     }
     if let Some(a) = ancien {
+        // Bilan de la guerre : qui a pris combien de provinces.
+        if let Some(r) = m.relations.get_mut(&Monde::cle_rel(pid, a)) {
+            r.prises[(pid > a) as usize] += 1;
+        }
         let nom_def = m.nom_pays(a);
         // Sur la carte fine, une offensive prend des dizaines de cases par
         // minute : une annonce toutes les 30 s au plus (la fenetre de
@@ -1224,6 +1240,7 @@ pub fn capturer(m: &mut Monde, pid: u32, i: usize) {
                 p.res[CR] += butin;
             }
             m.evenement(None, "guerre", format!("La capitale de {} est tombée aux mains de {} !", nom_def, nom_att), Some(i));
+            crate::diplomatie::capitale_prise(m, pid, a);
             relocaliser_capitale(m, a);
         }
     }
@@ -1705,6 +1722,7 @@ fn arme_speciale(m: &mut Monde, pid: u32, cmd: &Value, regles: &Regles) -> Resul
     let nom = m.nom_pays(pid);
     let quoi = fab::nom_objet(&objet);
     m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : {} a lancé une {} !", nom, quoi.to_lowercase()), Some(cible));
+    crate::diplomatie::tir_nucleaire(m, pid);
     Ok(format!("{} lancée, impact dans {} s.", quoi, (duree / regles.vitesse).round()))
 }
 
@@ -1940,6 +1958,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
             Some(a) => format!("{} niveau {}", nom_recherche(&t).unwrap_or_default(), m.pays[&pid].niv(a)),
             None => nom_recherche(&t).unwrap_or_default(),
         };
+        if let Some(p) = m.pays.get_mut(&pid) {
+            crate::strategie::compter(p, "techs", 1.0);
+        }
         m.evenement(Some(pid), "recherche", format!("Recherche terminée : {}.", nom), None);
     }
 
@@ -1961,6 +1982,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
         m.cases[i].degats = 0.0;
         m.toucher(i);
         let nom = bat(&c.bat).map(|d| d.nom).unwrap_or("?");
+        if let Some(p) = m.pays.get_mut(&pid) {
+            crate::strategie::compter(p, "batiments", 1.0);
+        }
         m.evenement(Some(pid), "construction", format!("{} niveau {} terminé.", nom, c.niv), Some(i));
     }
 
@@ -1973,6 +1997,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
         let mut lot = BTreeMap::new();
         lot.insert(u.clone(), qte);
         deposer_unites(m, pid, case, &lot);
+        if let Some(p) = m.pays.get_mut(&pid) {
+            crate::strategie::compter(p, "unites", qte as f64);
+        }
         let nom = def.map(|d| d.nom).unwrap_or("?");
         m.evenement(Some(pid), "militaire", format!("{} × {} prêts au combat.", qte, nom), Some(case));
     }
@@ -2032,6 +2059,8 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
     crate::opinion::evoluer(m, &bl, dt);
+    crate::strategie::evoluer(m, &bl, dt);
+    crate::diplomatie::evoluer(m, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -2081,6 +2110,7 @@ fn eliminer(m: &mut Monde, pid: u32) {
     m.attaques.retain(|_, a| a.de != pid);
     m.missions.retain(|_, a| a.proprio != pid);
     quitter_bloc(m, pid);
+    crate::diplomatie::oublier(m, pid);
     let nom = m.nom_pays(pid);
     if let Some(p) = m.pays.get_mut(&pid) {
         p.elimine = true;
@@ -3153,6 +3183,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let p = m.pays.get_mut(&pid).unwrap();
             fab::ajouter(&mut p.stock, objet, -q);
             p.res[CR] += gain;
+            crate::strategie::compter(p, "commerce", gain);
             m.cours.insert(objet.to_string(), apres);
             Ok(format!("{} × {} vendus pour {} crédits.", q, fab::nom_objet(objet), gain))
         }
@@ -3174,6 +3205,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 return Err(format!("Il faut {} crédits.", cout));
             }
             p.res[CR] -= cout;
+            crate::strategie::compter(p, "commerce", cout);
             fab::ajouter(&mut p.stock, objet, q);
             m.cours.insert(objet.to_string(), apres);
             Ok(format!("{} × {} achetés pour {} crédits.", q, fab::nom_objet(objet), cout))
@@ -3561,6 +3593,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let nom = m.nom_pays(pid);
             if nucleaire {
                 m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : lancement nucléaire détecté depuis {} !", nom), Some(cible));
+                crate::diplomatie::tir_nucleaire(m, pid);
             }
             if let Some(o) = m.cases[cible].proprio {
                 m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
@@ -3576,6 +3609,10 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             crate::missiles::replier(m, pid, id)
         }
 
+        // ── Strategie, commerce, Conseil mondial ──
+        "politique" | "decider" | "mission_prime" | "mission_changer" | "ambition" => crate::strategie::commande(m, pid, &b, cmd),
+        "accord_rompre" | "embargo" | "resolution" | "voter" | "projet" | "projet_abandonner" => crate::diplomatie::commande(m, pid, &b, cmd),
+
         // ── Diplomatie ──
         "guerre" => {
             let cible = u(cmd, "pays").ok_or("Pays manquant.")? as u32;
@@ -3584,7 +3621,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         "proposer" => {
             let cible = u(cmd, "pays").ok_or("Pays manquant.")? as u32;
             let genre = s(cmd, "genre");
-            if !matches!(genre, "paix" | "pna" | "alliance") {
+            if !matches!(genre, "paix" | "pna" | "alliance" | "commerce") {
                 return Err("Proposition inconnue.".into());
             }
             if cible == pid || !m.pays.get(&cible).map(|p| !p.elimine).unwrap_or(false) {
@@ -3608,12 +3645,27 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                     return Err("Vous êtes chacun dans une alliance : l'un de vous doit d'abord quitter la sienne.".into());
                 }
             }
+            if genre == "commerce" {
+                crate::diplomatie::accord_possible(m, pid, cible)?;
+            }
+            let (clause, montant) = if genre == "paix" {
+                let c = match s(cmd, "clause") { "" => "blanche", c => c };
+                let n = cmd.get("montant").and_then(|v| v.as_f64()).unwrap_or(0.0).floor();
+                crate::diplomatie::clause_valide(m, pid, cible, c, n)?;
+                (c.to_string(), n)
+            } else {
+                (String::new(), 0.0)
+            };
+            // Une nouvelle offre de paix remplace la precedente.
+            if genre == "paix" {
+                m.propositions.retain(|x| !(x.de == pid && x.a == cible && x.genre == genre));
+            }
             if m.propositions.iter().any(|x| x.de == pid && x.a == cible && x.genre == genre) {
                 return Err("Proposition déjà envoyée.".into());
             }
-            m.propositions.push(Proposition { de: pid, a: cible, genre: genre.into(), t: maint });
+            m.propositions.push(Proposition { de: pid, a: cible, genre: genre.into(), t: maint, clause, montant });
             let nom = m.nom_pays(pid);
-            let quoi = match genre { "paix" => "un traité de paix", "alliance" => "une alliance", _ => "un pacte de non-agression" };
+            let quoi = match genre { "paix" => "un traité de paix", "alliance" => "une alliance", "commerce" => "un accord commercial", _ => "un pacte de non-agression" };
             m.evenement(Some(cible), "diplomatie", format!("{} vous propose {}.", nom, quoi), None);
             Ok("Proposition envoyée.".into())
         }
@@ -3626,8 +3678,19 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 .iter()
                 .position(|x| x.de == de && x.a == pid && x.genre == genre)
                 .ok_or("Proposition expirée.")?;
-            m.propositions.remove(pos);
+            let prop = m.propositions[pos].clone();
             let (nom, nom_de) = (m.nom_pays(pid), m.nom_pays(de));
+            // Un traite impossible a honorer reste sur la table.
+            let mut suite = String::new();
+            if accepte && genre == "paix" {
+                if !m.en_guerre(pid, de) {
+                    m.propositions.remove(pos);
+                    return Err("La guerre est déjà finie.".into());
+                }
+                let clause = if prop.clause.is_empty() { "blanche" } else { prop.clause.as_str() };
+                suite = crate::diplomatie::appliquer_clause(m, de, pid, clause, prop.montant)?;
+            }
+            m.propositions.remove(pos);
             if !accepte {
                 m.evenement(Some(de), "diplomatie", format!("{} a rejeté votre proposition.", nom), None);
                 return Ok("Proposition rejetée.".into());
@@ -3636,19 +3699,24 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if genre == "alliance" {
                 return allier(m, de, pid);
             }
+            if genre == "commerce" {
+                return crate::diplomatie::signer_accord(m, de, pid);
+            }
             if genre == "paix" {
-                m.relations.insert(cle, Relation { etat: Etat::Paix, depuis: maint, jusqu: 0 });
+                // Une treve suit la paix : pas de nouvelle guerre le lendemain.
+                m.relations.insert(cle, Relation { etat: Etat::Pna, depuis: maint, jusqu: maint + crate::diplomatie::TREVE, ..Default::default() });
+                m.propositions.retain(|x| !(x.genre == "paix" && ((x.de == pid && x.a == de) || (x.de == de && x.a == pid))));
                 for a in m.armees.values_mut() {
                     if a.proprio == pid || a.proprio == de {
                         a.assaut = None;
                         a.bombarde = None;
                     }
                 }
-                m.evenement(None, "diplomatie", format!("Paix signée entre {} et {}.", nom, nom_de), None);
+                m.evenement(None, "diplomatie", format!("Paix signée entre {} et {}.{}", nom, nom_de, suite), None);
             } else {
                 let traites = m.pays[&pid].a("dip_traites") || m.pays[&de].a("dip_traites");
                 let duree = DUREE_PNA * if traites { 2 } else { 1 };
-                m.relations.insert(cle, Relation { etat: Etat::Pna, depuis: maint, jusqu: maint + duree });
+                m.relations.insert(cle, Relation { etat: Etat::Pna, depuis: maint, jusqu: maint + duree, ..Default::default() });
                 m.evenement(None, "diplomatie", format!("{} et {} signent un pacte de non-agression.", nom, nom_de), None);
             }
             Ok("Accord signé.".into())
@@ -3675,6 +3743,8 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             }
             payer(m.pays.get_mut(&pid).unwrap(), &v);
             rembourser(m.pays.get_mut(&cible).unwrap(), &v, 0.95);
+            let valeur = v[CR] + (1..NB_RES).map(|i| v[i] * m.prix[i]).sum::<f64>();
+            crate::strategie::compter(m.pays.get_mut(&pid).unwrap(), "aide", valeur);
             let nom = m.nom_pays(pid);
             m.evenement(Some(cible), "diplomatie", format!("{} vous a envoyé une aide ({} unités de ressources).", nom, v.iter().sum::<f64>()), None);
             Ok("Aide envoyée (5 % perdus en transport).".into())
@@ -3950,6 +4020,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 let p = m.pays.get_mut(&pid).unwrap();
                 p.res[CR] -= total;
                 p.res[r] += qte;
+                crate::strategie::compter(p, "commerce", total);
                 m.prix[r] = (prix * (1.0 + 0.05 * qte / 1000.0)).min(base * 4.0);
                 Ok(format!("Achat de {} {} pour {} crédits.", qte, RESSOURCES[r].nom.to_lowercase(), total))
             } else {
@@ -3961,6 +4032,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 let p = m.pays.get_mut(&pid).unwrap();
                 p.res[r] -= qte;
                 p.res[CR] += total;
+                crate::strategie::compter(p, "commerce", total);
                 m.prix[r] = (prix * (1.0 - 0.05 * qte / 1000.0)).max(base * 0.25);
                 Ok(format!("Vente de {} {} pour {} crédits.", qte, RESSOURCES[r].nom.to_lowercase(), total))
             }
@@ -4119,6 +4191,7 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         qualifs: BTreeMap::new(),
         qualif_formation: vec![],
         lanceurs: vec![],
+        strat: Default::default(),
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),
@@ -4157,6 +4230,9 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
             return Err("Un pacte de non-agression vous lie encore à ce pays.".into());
         }
     }
+    if let Some(e) = crate::diplomatie::guerre_interdite(m, pid) {
+        return Err(e);
+    }
     if m.pays[&pid].influence < 10.0 {
         return Err("Déclarer une guerre coûte 10 d'influence.".into());
     }
@@ -4175,7 +4251,8 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
         }
     }
     for &x in &adversaires {
-        m.relations.insert(Monde::cle_rel(pid, x), Relation { etat: Etat::Guerre, depuis: maint, jusqu: 0 });
+        crate::diplomatie::guerre(m, pid, x);
+        m.relations.insert(Monde::cle_rel(pid, x), Relation { etat: Etat::Guerre, depuis: maint, ..Default::default() });
         m.propositions.retain(|p| !((p.de == pid && p.a == x) || (p.de == x && p.a == pid)));
     }
     let (na, nc) = (m.nom_pays(pid), m.nom_pays(cible));
