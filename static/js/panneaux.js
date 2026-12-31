@@ -6,6 +6,7 @@
 // ══════════════════════════════════════════════════════════════════
 
 import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
+import { LANGUE, tr } from './langue.js';
 import { panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Paix', guerre: 'Guerre', pna: 'Pacte de non-agression' };
@@ -461,7 +462,7 @@ function menuConstruire(S, i) {
   const cats = [...new Set(possibles.map(d => d.categorie))];
   const cat = cats.includes(S.catConstruire) ? S.catConstruire : (possibles[0]?.categorie || cats[0]);
   return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('helmet-safety')} Construire ici</div>
-    <div class="wf-fab-niveaux">${cats.map(c => `<button class="wf-chip ${c === cat ? 'actif' : ''}" data-act="cat_construire" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div class="wf-fab-niveaux">${cats.map(c => `<button class="wf-chip ${c === cat ? 'actif' : ''}" data-act="cat_construire" data-cat="${esc(c)}">${esc(tr(c))}</button>`).join('')}</div>
     <div class="wf-menu-liste">${possibles.filter(d => d.categorie === cat).map(d => {
       const c = coutBatiment(d, 1, m.mods, m.spe, m);
       const exige = manqueProduit(S, d);
@@ -1484,8 +1485,8 @@ function blocMaj(S) {
   if (!m.autorise) return `<p class="wf-note">${ico('lock')} Il faut la permission « Mettre à jour WFront » (VEX › Admin › Rôles &amp; Plans).</p>`;
   const e = m.etat || {};
   let h = `<p class="wf-note">${ico('code-commit')} Version actuelle : <b>${esc(m.local || '?')}</b></p>`;
-  if (m.en_cours) h += `<p class="wf-note">${ico('rotate')} ${esc(e.message || 'Mise à jour en cours…')}</p>`;
-  else if (e.etape === 'ok' || e.etape === 'erreur') h += `<p class="wf-note">${ico(e.etape === 'ok' ? 'circle-check' : 'triangle-exclamation')} Dernière mise à jour : ${esc(e.message || '')}</p>`;
+  if (m.en_cours) h += `<p class="wf-note">${ico('rotate')} ${esc(tr(e.message) || 'Mise à jour en cours…')}</p>`;
+  else if (e.etape === 'ok' || e.etape === 'erreur') h += `<p class="wf-note">${ico(e.etape === 'ok' ? 'circle-check' : 'triangle-exclamation')} Dernière mise à jour : ${esc(tr(e.message || ''))}</p>`;
   if (!m.git) h += `<p class="wf-note">${ico('triangle-exclamation')} Le dossier du serveur n'est pas relié à GitHub.</p>`;
   else if (!m.fetch_ok) h += `<p class="wf-note">${ico('triangle-exclamation')} GitHub injoignable.</p>`;
   else if (m.modifs_locales) h += `<p class="wf-note">${ico('triangle-exclamation')} Le serveur a ${m.modifs_locales} fichier(s) modifié(s) qui ne sont pas sur GitHub : mise à jour bloquée pour ne rien perdre.</p>`;
@@ -2238,6 +2239,8 @@ function panneauParametres(S) {
     : perm === 'denied' ? `<p class="wf-avert">${ico('bell-slash')} Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur (icône à gauche de l'adresse), puis revenez ici.</p>`
     : '';
   return `
+  ${titre('Langue · Language', 'language')}
+  <div class="wf-boutons">${[['fr', 'Français'], ['en', 'English']].map(([l, n]) => `<button class="wf-btn petit ${l === LANGUE ? '' : 'secondaire'}" data-act="langue" data-langue="${l}" lang="${l}">${n}</button>`).join('')}</div>
   ${titre('Alertes', 'bell')}
   <label class="wf-case-a-cocher"><input type="checkbox" data-act="notif_attaque" ${actif ? 'checked' : ''} ${dispo && perm !== 'denied' ? '' : 'disabled'}>
     Notification du navigateur quand on m'attaque</label>
@@ -2314,7 +2317,7 @@ export function actionsRadiales(S, i) {
       const cats = [...new Set(possibles.map(d => d.categorie))];
       const ICONES_CAT = { Production: 'wheat-awn', Industrie: 'industry', Énergie: 'bolt', Économie: 'coins', Militaire: 'person-military-rifle', Défense: 'shield-halved', Administration: 'landmark' };
       const sous = cats.map(cat => ({
-        ico: ICONES_CAT[cat] || 'helmet-safety', label: cat,
+        ico: ICONES_CAT[cat] || 'helmet-safety', label: tr(cat),
         sous: possibles.filter(d => d.categorie === cat).map(d => {
           const c = coutBatiment(d, 1, m.mods, m.spe, m);
           const exige = manqueProduit(S, d);

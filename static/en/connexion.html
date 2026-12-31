@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WFront — sign in</title>
+  <link rel="icon" type="image/svg+xml" href="static/img/wfront.svg">
+  <link rel="stylesheet" href="static/css/theme.css?v=__V__">
+  <link rel="stylesheet" href="static/css/wfront.css?v=__V__">
+  <meta name="theme-color" content="#4fa553">
+</head>
+<body class="wf-dev">
+  <form class="card wf-dev-carte" action="auth/debut" method="get" id="f">
+    <div class="card-header">
+      <div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/earth-europe.svg')"></i></div>
+      <div class="card-header-text"><div class="card-title">WFront</div><div class="card-subtitle">Sign in with VEX</div></div>
+    </div>
+    <p>Use your account from <b>any node of the VEX network</b>. You sign in on your node, which confirms your identity to WFront: your password never leaves your server.</p>
+    <div class="wf-avert" id="erreur" hidden><i class="ico" style="--ic:url('__P__/static/img/solid/triangle-exclamation.svg')"></i><span></span></div>
+    <div class="wf-form">
+      <label>Address of your VEX node
+        <input name="noeud" id="noeud" required maxlength="200" value="__NOEUD_DEFAUT__" placeholder="vex.example.org" autocomplete="url">
+      </label>
+      <button class="wf-btn" type="submit" id="go"><img src="static/img/vex.svg" alt="" class="wf-btn-logo"> Sign in with VEX</button>
+    </div>
+    <p class="wf-note"><i class="ico" style="--ic:url('__P__/static/img/solid/circle-info.svg')"></i> This is the address where you usually open VEX (e.g. <code>vex.hopto.org</code>). The node must be listed in the network directory.</p>
+    <a class="wf-lien" href="./">Discover WFront</a>
+  </form>
+  <form class="card wf-dev-carte" action="invite/entrer" method="get" id="invite" data-actif="__INVITES__">
+    <div class="card-header">
+      <div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/user.svg')"></i></div>
+      <div class="card-header-text"><div class="card-title">Play without an account</div><div class="card-subtitle">A nickname is enough</div></div>
+    </div>
+    <div class="wf-form">
+      <label>Nickname <input name="nom" required minlength="2" maxlength="24" placeholder="Your nickname" autocomplete="nickname"></label>
+      <button class="wf-btn secondaire" type="submit">Play as a guest</button>
+    </div>
+    <p class="wf-note"><i class="ico" style="--ic:url('__P__/static/img/solid/circle-info.svg')"></i> Your game is tied to this browser (30 days). With a VEX account, you find it everywhere.</p>
+  </form>
+  <a class="wf-langue seul" href="langue?l=fr&amp;vers=connexion" lang="fr">Français</a>
+  <script type="module">
+    // Message d'erreur du serveur : dans la langue de la page.
+    import { tr } from './static/js-en/langue.js?v=__V__';
+    const e = document.querySelector('#erreur span');
+    if (e) e.textContent = tr(e.textContent);
+  </script>
+  <script>
+    if (document.getElementById('invite').dataset.actif !== '1') document.getElementById('invite').remove();
+    // Mode vex (meme serveur que VEX) : pas de choix de nœud, la connexion
+    // se fait sur la page de VEX ; ici seulement le formulaire invite.
+    else if ('__MODE__' === 'vex') {
+      document.getElementById('f').style.display = 'none';
+      var v = document.createElement('a'); v.className = 'wf-lien'; v.href = '__VEX_LOGIN__'; v.textContent = 'Sign in with VEX instead';
+      document.getElementById('invite').appendChild(v);
+      document.querySelector('#invite input').focus();
+    }
+    // Arrivee par « Jouer sans compte » : seulement le formulaire invite.
+    else if (location.hash === '#invite') {
+      document.getElementById('f').style.display = 'none';
+      var l = document.createElement('a'); l.className = 'wf-lien'; l.href = 'connexion'; l.textContent = 'Sign in with VEX instead';
+      document.getElementById('invite').appendChild(l);
+      document.querySelector('#invite input').focus();
+    }
+  </script>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var e = q.get('erreur');
+      if (e) { var b = document.getElementById('erreur'); b.hidden = false; b.querySelector('span').textContent = e; }
+      var i = document.getElementById('noeud');
+      // Retour arriere depuis le nœud : le bouton ne doit pas rester bloque.
+      window.addEventListener('pageshow', function () { var g = document.getElementById('go'); g.disabled = false; });
+      try { var m = localStorage.getItem('wf_noeud'); if (m) i.value = m; } catch (x) {}
+      document.getElementById('f').addEventListener('submit', function () {
+        try { localStorage.setItem('wf_noeud', i.value.trim()); } catch (x) {}
+        var g = document.getElementById('go');
+        g.disabled = true;
+        g.textContent = 'Contacting the node…';
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -197,9 +197,24 @@ static/
   js/modeles.js        detailed 3D models of the 32 buildings (windows, roofs, tanks, vehicles…)
   js/panneaux.js       panels (country, construction, armies, research…)
   js/strategie.js      strategy and diplomacy panels
+  js/langue.js         server texts in the language of the page
+  js-en/, en/          English version, generated (do not edit by hand)
   img/solid/           VEX icons
   vendor/              Three.js (served locally, no CDN)
 ```
+
+### Languages
+
+The game is written in French; the English version is generated from it.
+Visitors get the language of their browser, and can switch with the link on the
+home page or in the game settings (`wf_langue` cookie).
+
+- `outils/langue/en.json`: the translations (key = French text).
+- `node outils/langue/fabriquer.js` rebuilds `static/js-en/`, `static/en/` and
+  the dictionary of server texts. **Run it after any change to `static/js/`,
+  `static/*.html` or a French text in `src/`**: it lists the texts that have no
+  translation yet. `--verifier` only checks (needs `typescript`, global is fine).
+- `node outils/langue/essai.mjs` checks that every server sentence is translated.
 
 ### Map rendering performance
 

@@ -37,6 +37,13 @@
     </div>
     <p class="wf-note"><i class="ico" style="--ic:url('__P__/static/img/solid/circle-info.svg')"></i> Votre partie est liée à ce navigateur (30 jours). Avec un compte VEX, vous la retrouvez partout.</p>
   </form>
+  <a class="wf-langue seul" href="langue?l=en&amp;vers=connexion" lang="en">English</a>
+  <script type="module">
+    // Message d'erreur du serveur : dans la langue de la page.
+    import { tr } from './static/js/langue.js?v=__V__';
+    const e = document.querySelector('#erreur span');
+    if (e) e.textContent = tr(e.textContent);
+  </script>
   <script>
     if (document.getElementById('invite').dataset.actif !== '1') document.getElementById('invite').remove();
     // Mode vex (meme serveur que VEX) : pas de choix de nœud, la connexion
