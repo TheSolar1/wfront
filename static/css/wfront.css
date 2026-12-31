@@ -1207,3 +1207,102 @@ body.wf-panneau-ouvert.wf-panneau-large .wf-bataille { right: 692px; }
 .wf-langue { color: inherit; text-decoration: none; font-size: 14px; font-weight: 600; padding: 7px 11px; border-radius: 8px; border: 1px solid currentColor; opacity: .85; }
 .wf-langue:hover, .wf-langue:focus-visible { opacity: 1; }
 .wf-langue.seul { position: fixed; top: 14px; right: 14px; }
+
+/* ══════════════════════════════════════════════════════════════════
+   Telephone : gestes, menu en bas, bandeaux ranges
+   ══════════════════════════════════════════════════════════════════ */
+/* Pincer agrandit la carte, jamais la page (meme un doigt sur un bandeau). */
+body.wf-jeu { overscroll-behavior: none; touch-action: pan-x pan-y; }
+.wf-modale { max-height: calc(100dvh - 40px); }
+.wf-tuto-bulle { max-height: calc(100dvh - 24px); overflow-y: auto; }
+.wf-carte, .wf-side, .wf-resbar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.wf-carte input { -webkit-user-select: auto; user-select: auto; }
+.wf-chat-saisie input { min-width: 0; }
+
+/* Menu rond au doigt : le nom sous chaque rond, le prix au centre. */
+.wf-rad-btn[data-tact] { width: 52px; height: 52px; margin-top: -10px; }
+.wf-rad-btn[data-tact] .ico { width: 23px; height: 23px; }
+.wf-rad-btn[data-tact].off { opacity: 1; }
+.wf-rad-btn[data-tact].off .ico, .wf-rad-btn[data-tact].off::after { opacity: .35; }
+.wf-rad-btn[data-tact].arme { background: var(--accent); border-color: var(--accent); }
+.wf-rad-btn[data-tact].arme.danger { background: var(--danger, #dc2626); border-color: var(--danger, #dc2626); }
+.wf-rad-btn[data-tact].arme .ico { background: #fff; }
+.wf-rad-nom { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 86px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+  padding: 1px 5px; border-radius: 6px; background: var(--surface); color: var(--text); font-size: 10px; font-weight: 700; line-height: 1.15; text-align: center; box-shadow: 0 1px 5px rgba(0,0,0,.25); }
+.wf-rad-coeur { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: max-content; display: flex; flex-direction: column; gap: 3px; align-items: center; text-align: center;
+  background: var(--surface); border: 1px solid var(--panel-border); border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); padding: 6px 8px; font-size: 12px; line-height: 1.25; }
+.wf-rad-coeur.cote { transform: translate(0, -50%); }
+.wf-rad-coeur > b { font-size: 11px; color: var(--text-dim); }
+.wf-rad-coeur > span { font-weight: 700; }
+.wf-rad-coeur > span:empty { display: none; }
+.wf-rad-coeur small { display: block; font-size: 11px; font-weight: 500; color: var(--text-dim); }
+.wf-rad-coeur em { display: block; font-size: 11px; font-style: normal; color: var(--accent); }
+.wf-rad-coeur button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; min-width: 76px; border: 0; border-radius: 8px; background: var(--surface2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; }
+.wf-rad-coeur button .ico { width: 12px; height: 12px; }
+
+@media (pointer: coarse) {
+  .wf-btn.petit, .wf-onglets button, .wf-chip, .wf-segment button, .wf-troupes-presets button { min-height: 36px; }
+  .wf-lien { min-height: 32px; }
+  .wf-troupes-replier { width: 36px; height: 36px; }
+  .wf-toasts { pointer-events: none; }
+  .wf-toast.cliquable { pointer-events: auto; }
+}
+
+@media (max-width: 760px), (max-height: 480px) {
+  .wf-jeu .top-nav-bar-haut7844 { height: 48px; padding: 0 12px; }
+  .wf-app { top: 48px; }
+  .wf-outils { top: 8px; left: 8px; }
+  .wf-objectifs { top: 54px; left: 8px; width: min(330px, calc(100% - 16px)); max-height: calc(100% - 130px); overflow-y: auto; }
+  .wf-objectifs.reduit { width: auto; max-width: calc(100% - 16px); }
+  .wf-objectifs.reduit .wf-obj-tete { padding: 7px 10px; }
+  .wf-objectifs.reduit .wf-obj-tete b { font-size: 12.5px; }
+  .wf-carte:has(.wf-inspecteur:not([hidden])) :is(.wf-objectifs, .wf-troupes, .wf-propositions),
+  .wf-carte:has(.wf-legende-carte:not([hidden])) .wf-objectifs { display: none; }
+  .wf-carte:has(.wf-radial:not([hidden])) :is(.wf-objectifs, .wf-propositions, .wf-outils, .wf-troupes) { visibility: hidden; }
+  .wf-inspecteur { max-height: 62%; }
+  .wf-propositions { top: auto; bottom: 66px; left: 8px; right: 8px; max-width: none; }
+  .wf-carte:has(.wf-troupes:not(.reduit)) .wf-propositions { bottom: 176px; }
+  .wf-troupes.reduit { width: max-content; max-width: calc(100% - 16px); }
+  body.wf-panneau-ouvert .wf-troupes.reduit { width: max-content; }
+  .wf-troupes-tete { white-space: nowrap; }
+  .wf-troupes-tete:has(.wf-troupes-off:not(:empty)) .wf-troupes-form { display: none; }
+  /* Messages en haut : ils ne couvrent ni les boutons, ni la saisie. */
+  .wf-toasts, body.wf-panneau-ouvert .wf-toasts, body.wf-panneau-ouvert.wf-panneau-large .wf-toasts { top: 102px; bottom: auto; left: 8px; right: 8px; max-width: 420px; margin: 0 auto; }
+  body.wf-panneau-ouvert .wf-toasts { top: 160px; }
+  body:has(.wf-tuto:not([hidden])) .wf-toasts { visibility: hidden; }
+  .wf-modale-fond { padding: 12px; }
+  .wf-modale { padding: 18px 16px; max-height: calc(100dvh - 24px); }
+  .wf-modale-tete p { font-size: 13px; line-height: 1.4; }
+  .wf-panneau-tete { padding: 8px 10px 8px 14px; }
+  .wf-panneau-corps { padding: 12px 12px 24px; }
+}
+/* Tenu droit : le menu passe en bas, sous le pouce, avec les noms. */
+@media (max-width: 560px), (max-width: 760px) and (min-height: 481px) {
+  .wf-app { flex-direction: column-reverse; }
+  .wf-main { min-height: 0; }
+  .wf-side, body.wf-menu-reduit .wf-side { width: 100%; height: 58px; flex-direction: row; align-items: stretch; padding: 4px 6px; border-right: 0; border-top: 1px solid var(--panel-border);
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .wf-side::-webkit-scrollbar { display: none; }
+  .wf-nation { min-height: 0; margin: 0 4px 0 0; padding: 0 8px 0 2px; border-bottom: 0; border-right: 1px solid var(--border); }
+  .wf-menu { flex: none; flex-direction: row; gap: 2px; }
+  .wf-menu .wf-menu-replier, .wf-menu .nav-sidebar-divider-7844 { display: none; }
+  .wf-side .wf-menu .nav-sidebar-item-7844 { flex: none; width: 66px; margin: 0; padding: 5px 2px 2px; flex-direction: column; justify-content: flex-start; gap: 3px; background: none; border: 0; }
+  .wf-side .wf-menu .nav-sidebar-item-7844.active { background: var(--sidebar-active); }
+  .wf-side .wf-menu .nav-sidebar-item-7844 span:not(.wf-badge), body.wf-menu-reduit .wf-side .wf-menu .nav-sidebar-item-7844 span:not(.wf-badge) { display: block; font-size: 10px; line-height: 1.1; text-align: center; }
+  .wf-side .wf-badge { top: 1px; right: 8px; }
+  .wf-retour { display: none; }
+}
+/* Tenu couche : tout est plus bas de plafond. */
+@media (max-height: 480px) and (min-width: 561px) {
+  .wf-side, body.wf-menu-reduit .wf-side { width: 56px; padding: 6px; }
+  .wf-nation { padding: 2px 0 6px; min-height: 0; }
+  .wf-inspecteur { left: auto; width: min(400px, calc(100% - 16px)); max-height: calc(100% - 16px); }
+  .wf-propositions { left: auto; width: min(360px, 50%); bottom: 8px; }
+  .wf-carte:has(.wf-troupes:not(.reduit)) .wf-propositions { bottom: 8px; }
+  .wf-carte:has(.wf-troupes:not(.reduit)) .wf-objectifs { display: none; }
+  .wf-tuto-liste { max-height: 34vh; }
+  .wf-troupes, .wf-troupes.reduit, body.wf-panneau-ouvert .wf-troupes { left: 8px; transform: none; max-width: calc(50% - 16px); }
+  .wf-toasts, body.wf-panneau-ouvert .wf-toasts { top: 100px; }
+}
+@media (max-width: 380px) { .wf-objectifs.reduit .wf-obj-tete small { display: none; } }
