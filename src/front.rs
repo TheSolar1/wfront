@@ -217,6 +217,7 @@ pub fn reserves(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
             }
         });
         crate::entrainement::recrues(p, p.troupes, prets);
+        crate::strategie::compter(p, "recrues", prets);
         p.troupes += prets;
         if p.recrut_auto {
             let en_formation: f64 = p.formation.iter().map(|l| l.n).sum();
@@ -432,6 +433,9 @@ pub(crate) fn prendre(m: &mut Monde, a: &mut Attaque, i: usize) -> bool {
         }
     }
     a.prises += 1;
+    if let Some(p) = m.pays.get_mut(&a.de) {
+        crate::strategie::compter(p, "cases", 1.0);
+    }
     true
 }
 

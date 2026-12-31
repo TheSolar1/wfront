@@ -1147,3 +1147,58 @@ body.wf-panneau-ouvert.wf-panneau-large .wf-bataille { right: 692px; }
 .wf-mis.verrou { opacity: .45; }
 .wf-mis-nom { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .wf-mis small { grid-column: 1 / -1; opacity: .75; }
+
+/* ── Strategie et diplomatie ─────────────────────────────────────── */
+.wf-efs { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.wf-ef { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.wf-ef.bon { background: var(--alt); color: var(--accent); }
+.wf-ef.mal { background: rgba(220,38,38,.1); color: var(--danger); }
+.wf-pols { display: flex; flex-direction: column; gap: 8px; }
+.wf-pol { display: flex; flex-direction: column; gap: 7px; padding: 11px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.wf-pol.actif { border-color: var(--accent); background: var(--alt); }
+.wf-pol p { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--text-dim); }
+.wf-pol-tete { display: flex; align-items: center; gap: 9px; }
+.wf-pol-tete > .ico { width: 19px; height: 19px; color: var(--accent); flex: none; }
+.wf-pol-tete b { flex: 1; min-width: 0; font-size: 14px; }
+.wf-pol-tete small { color: var(--text-dim); }
+.wf-paliers { display: inline-flex; gap: 4px; }
+.wf-paliers i { width: 16px; height: 6px; border-radius: 3px; background: var(--border); }
+.wf-paliers i.ok { background: var(--accent); }
+.wf-ligne.faite { opacity: .65; }
+.wf-dec-texte { line-height: 1.5; }
+.wf-dec-choix { display: grid; gap: 8px; }
+.wf-dec { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 11px 13px; border: 1px solid var(--panel-border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+.wf-dec:hover:not(:disabled), .wf-dec:focus-visible { border-color: var(--accent); background: var(--alt); }
+.wf-dec:disabled { opacity: .55; cursor: not-allowed; }
+.wf-dec small { color: var(--text-dim); }
+.wf-dec-risque { display: flex; align-items: center; gap: 5px; }
+.wf-dec-risque .ico { width: 13px; height: 13px; }
+.wf-vote { height: 10px; border-radius: 5px; background: var(--danger); overflow: hidden; }
+.wf-vote div { height: 100%; background: var(--accent); transition: width .4s; }
+.wf-vote-txt { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+.wf-proj-l { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; font-size: 12px; }
+.wf-proj-l .wf-barre { margin: 0; }
+.wf-medailles { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px; }
+.wf-med { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 12px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text-dim); }
+.wf-med .ico { width: 24px; height: 24px; opacity: .4; }
+.wf-med b { font-size: 12.5px; }
+.wf-med small { font-size: 11.5px; line-height: 1.35; }
+.wf-med.eue { border-color: #d4a017; color: var(--text); }
+.wf-med.eue .ico { opacity: 1; color: #d4a017; }
+.wf-med-rang { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.wf-med-rang .ico { width: 15px; height: 15px; color: #d4a017; }
+.wf-fam { margin: 8px 0 2px; font-size: 12.5px; color: var(--text-dim); grid-column: 1 / -1; }
+.wf-ligne select.wf-qte { width: 100%; max-width: 220px; margin-top: 6px; }
+.wf-obj-liste li small { margin-left: auto; }
+.wf-obj-liste li .wf-btn { margin-left: auto; }
+.wf-absence { max-height: 220px; overflow: auto; }
+.wf-absence .wf-insp-ligne { flex-wrap: nowrap; align-items: flex-start; }
+.wf-absence .wf-insp-ligne .ico { flex: none; margin-top: 2px; }
+.wf-stat em { font-style: normal; font-weight: 700; }
+@media (max-width: 760px) {
+  /* Le bouton passe sous le texte au lieu de l'ecraser. */
+  .wf-ligne.conseil { flex-wrap: wrap; }
+  .wf-ligne.conseil .wf-ligne-corps { flex: 1 1 calc(100% - 60px); }
+  .wf-ligne.conseil > .wf-btn { margin-left: 46px; }
+  .wf-stats.deux { grid-template-columns: repeat(2, 1fr); }
+}

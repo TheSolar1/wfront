@@ -5,7 +5,8 @@
 // gestionnaire attache ici.
 // ══════════════════════════════════════════════════════════════════
 
-import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, tempsBatiment, coutUnite, contraste } from './util.js';
+import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
+import { panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Paix', guerre: 'Guerre', pna: 'Pacte de non-agression' };
 
@@ -19,7 +20,7 @@ function puce(texte, cls = '', icone = '') {
   return `<span class="wf-puce ${cls}">${icone ? ico(icone) : ''}${esc(texte)}</span>`;
 }
 
-function barre(k, cls = '') {
+export function barre(k, cls = '') {
   const v = Math.max(0, Math.min(1, k));
   return `<div class="wf-barre ${cls}"><div style="width:${(v * 100).toFixed(1)}%"></div></div>`;
 }
@@ -38,11 +39,11 @@ function peutPayer(S, c) {
   return S.moi && c.every((v, i) => S.moi.res[i] + 1e-6 >= v);
 }
 
-function titre(t, icone, droite = '') {
+export function titre(t, icone, droite = '') {
   return `<div class="wf-section-titre">${ico(icone)}<span>${esc(t)}</span><span class="wf-espace"></span>${droite}</div>`;
 }
 
-function vide(texte, icone = 'circle-info') {
+export function vide(texte, icone = 'circle-info') {
   return `<div class="wf-vide">${ico(icone)}<p>${texte}</p></div>`;
 }
 
@@ -169,7 +170,7 @@ function panneauPays(S) {
     <div class="wf-stat">${ico('people-group')}<b>${fmtPop(m.pop)}</b><span>Population · capacité ${fmtPop(b.pop_cap)}</span>${barre(m.pop / Math.max(1, b.pop_cap))}</div>
     <div class="wf-stat">${ico('map-location-dot')}<b>${b.cases}</b><span>Provinces</span></div>
     <div class="wf-stat">${ico('person-military-rifle')}<b>${fmt(S.moi.troupes)} / ${fmt(b.troupes_max)}</b><span>Troupes</span>${barre(S.moi.troupes / Math.max(1, b.troupes_max))}</div>
-    <div class="wf-stat">${ico('handshake')}<b>${fmt(m.influence)}</b><span>Influence · ${signe(b.influence)}/min</span></div>
+    <div class="wf-stat">${ico('handshake')}<b>${fmt(m.influence)}</b><span>Influence · ${signe(b.influence * 60)}/heure</span></div>
     <div class="wf-stat">${ico('flask')}<b>${signe(b.recherche)}/min</b><span>Recherche · ${fmt(m.recherche_stock)} pts en réserve</span></div>
     <div class="wf-stat ${elecOk ? '' : 'alerte'}">${ico('bolt')}<b>${fmt(b.elec_prod)} / ${fmt(b.elec_cons)}</b><span>Électricité ${elecOk ? 'suffisante' : '— rendement ' + Math.round(b.elec_ratio * 100) + ' %'}</span>${barre(b.elec_cons ? Math.min(1, b.elec_prod / b.elec_cons) : 1, elecOk ? '' : 'rouge')}</div>
     <div class="wf-stat">${ico('shield-halved')}<b>${fmt(b.puissance)}</b><span>Puissance militaire</span></div>
@@ -285,7 +286,7 @@ function panneauConstruction(S) {
       const d = batDef(S, b);
       const niv = S.carte.niv[i];
       const max = m.mods.niv_max;
-      const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe) : null;
+      const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe, m) : null;
       const militaire = S.defs.unites.some(u => u.batiment === b);
       corps += `<div class="wf-bat-carte grand">
         <span class="wf-bat-ic">${ico(d.icone)}</span>
@@ -307,7 +308,7 @@ function panneauConstruction(S) {
         corps += titre(cat, 'layer-group');
         corps += `<div class="wf-bat-grille">${liste.map(d => {
           const raison = raisonBatiment(S, d, i);
-          const c = coutBatiment(d, 1, m.mods, m.spe);
+          const c = coutBatiment(d, 1, m.mods, m.spe, m);
           const ok = !raison && peutPayer(S, c) && !enCours && !irr;
           return `<div class="wf-bat-carte ${raison ? 'verrou' : ''}">
             <span class="wf-bat-ic">${ico(raison ? 'lock' : d.icone)}</span>
@@ -351,7 +352,7 @@ export function menuCase(S, i) {
   const d = batDef(S, b);
   const niv = S.carte.niv[i];
   const max = m.mods.niv_max;
-  const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe) : null;
+  const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe, m) : null;
   let html = `<div class="wf-menu-bloc">
     ${c ? `<div class="wf-action-ligne compacte"><div>${ico('arrow-up')} Niveau ${niv + 1} : ${cout(S, c)} <small>${ico('clock')} ${duree(tempsBatiment(d, niv + 1) / m.bilan.vitesse / S.vitesse)}</small></div>
       <button class="wf-btn petit" data-act="ameliorer" data-case="${i}" ${peutPayer(S, c) ? '' : 'disabled'}>Améliorer</button></div>`
@@ -424,13 +425,17 @@ export function menuDiplomatie(S, p) {
   const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
   const recue = S.propositions.filter(x => x.de === p.id && x.a === m.id);
   const b = [];
-  if (rel === 'guerre') b.push(`<button class="wf-btn petit" data-act="proposer" data-pays="${p.id}" data-genre="paix" ${envoyee('paix') ? 'disabled' : ''}>${ico('dove')} ${envoyee('paix') ? 'Paix proposée' : 'Proposer la paix'}</button>`);
+  if (rel === 'guerre') b.push(`<button class="wf-btn petit" data-act="paix_form" data-pays="${p.id}">${ico('dove')} ${envoyee('paix') ? 'Changer votre offre' : 'Proposer la paix'}</button>`);
   else if (!allies) b.push(`<button class="wf-btn petit danger" data-act="guerre" data-pays="${p.id}">${ico('burst')} Attaquer (déclarer la guerre)</button>`);
   if (rel === 'paix' && !allies) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="pna" ${envoyee('pna') ? 'disabled' : ''}>${ico('file-signature')} ${envoyee('pna') ? 'Pacte proposé' : 'Pacte de non-agression'}</button>`);
   if (rel !== 'guerre' && !allies) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="alliance" ${envoyee('alliance') ? 'disabled' : ''}>${ico('people-group')} ${envoyee('alliance') ? 'Alliance proposée' : 'Créer une alliance'}</button>`);
+  const accord = accordsDe(S, m.id).includes(p.id), emb = embargoContre(S, m.id, p.id);
+  if (rel !== 'guerre' && !accord && !emb) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="commerce" ${envoyee('commerce') ? 'disabled' : ''}>${ico('handshake')} ${envoyee('commerce') ? 'Accord proposé' : 'Accord commercial'}</button>`);
+  if (!allies) b.push(`<button class="wf-btn petit secondaire" data-act="embargo" data-pays="${p.id}">${ico('ban')} ${emb ? 'Lever l\'embargo' : 'Embargo'}</button>`);
   b.push(`<button class="wf-btn petit secondaire" data-act="aide_form" data-pays="${p.id}">${ico('box-open')} Envoyer une aide</button>`);
   return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('handshake')} Diplomatie avec ${esc(p.nom)}</div>
-    ${recue.map(x => `<div class="wf-insp-ligne">${ico('envelope')} Vous propose ${x.genre === 'paix' ? 'la paix' : x.genre === 'alliance' ? 'une alliance' : 'un pacte'}
+    ${profilStrategique(S, p)}
+    ${recue.map(x => `<div class="wf-insp-ligne">${ico('envelope')} ${esc(p.nom)} ${texteProposition(x)}
       <button class="wf-btn petit" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="1">Accepter</button>
       <button class="wf-btn petit secondaire" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="0">Refuser</button></div>`).join('')}
     <div class="wf-boutons wf-diplo">${b.join('')}</div>
@@ -458,7 +463,7 @@ function menuConstruire(S, i) {
   return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('helmet-safety')} Construire ici</div>
     <div class="wf-fab-niveaux">${cats.map(c => `<button class="wf-chip ${c === cat ? 'actif' : ''}" data-act="cat_construire" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <div class="wf-menu-liste">${possibles.filter(d => d.categorie === cat).map(d => {
-      const c = coutBatiment(d, 1, m.mods, m.spe);
+      const c = coutBatiment(d, 1, m.mods, m.spe, m);
       const exige = manqueProduit(S, d);
       const ok = peutPayer(S, c) && !exige;
       return `<div class="wf-menu-item ${ok ? '' : 'cher'}" title="${esc(d.desc)}">
@@ -477,7 +482,7 @@ function menuProduction(S, i) {
   const file = m.productions.filter(p => p.case === i);
   return `<div class="wf-menu-titre">${ico('person-military-rifle')} Produire</div>
     ${file.length ? `<div class="wf-insp-ligne petit">${ico('list-check')} En production : ${file.map(p => `${p.qte} × ${esc(uniDef(S, p.unite)?.nom)}`).join(', ')}</div>` : ''}
-    <div class="wf-menu-liste">${unites.map(u => {
+    <div class="wf-menu-liste">${parFamille(S, unites).map(([fam, l]) => (unites.length > 8 ? `<h4 class="wf-fam">${esc(fam)}</h4>` : '') + l.map(u => {
       const c = coutUnite(u, 1, m.mods, m.spe);
       const exige = manqueProduit(S, u);
       return `<div class="wf-menu-item ${exige ? 'cher' : ''}" title="${esc(u.desc)}">
@@ -486,7 +491,7 @@ function menuProduction(S, i) {
         <input type="number" min="1" max="50" value="1" id="qc-${u.id}" data-garder class="wf-qte">
         <button class="wf-btn petit" data-act="produire" data-case="${i}" data-unite="${u.id}" data-champ="qc-${u.id}" ${exige ? 'disabled' : ''}>${ico('plus')}</button>
       </div>`;
-    }).join('') || '<div class="wf-insp-ligne petit">Aucune unité disponible : faites de la recherche.</div>'}</div>
+    }).join('')).join('') || '<div class="wf-insp-ligne petit">Aucune unité disponible : faites de la recherche.</div>'}</div>
     ${b === 'silo' ? blocArsenal(S, i) : ''}`;
 }
 
@@ -535,6 +540,21 @@ export function statutArmee(S, a) {
 }
 
 // Soldats d'equipage par unite de materiel (memes valeurs que armee.rs).
+const famille = (S, id) => S.defs.familles?.[id] || id;
+const NOMS_FAMILLES = { infanterie: 'Troupes d\'élite', forces_speciales: 'Troupes d\'élite', exosoldat: 'Troupes d\'élite', androide: 'Troupes d\'élite', blinde_leger: 'Blindés légers', char: 'Chars', artillerie: 'Artillerie',
+  dca_mobile: 'Antiaérien', chasseur: 'Chasseurs', chasseur_furtif: 'Chasseurs furtifs', helicoptere: 'Hélicoptères', bombardier: 'Bombardiers', drone: 'Drones', fregate: 'Frégates', destroyer: 'Destroyers', sous_marin: 'Sous-marins', porte_avions: 'Porte-avions' };
+/** Regroupe des unites par famille : [[nom, unites], ...]. */
+function parFamille(S, l, u = x => x) {
+  const g = new Map();
+  for (const x of l) {
+    const d = u(x);
+    const cl = (S.defs.missiles || []).find(k => k.id === d.id)?.classe;
+    const nom = d.domaine === 'lanceur' ? 'Lanceurs mobiles' : cl ? 'Missiles : ' + (CLASSES_MISSILES.find(k => k[0] === cl)?.[1].toLowerCase() || cl) : NOMS_FAMILLES[famille(S, d.id)] || 'Autres';
+    if (!g.has(nom)) g.set(nom, []);
+    g.get(nom).push(x);
+  }
+  return [...g];
+}
 const EQUIPAGE = { infanterie: 10, forces_speciales: 5, exosoldat: 2, blinde_leger: 4, char: 4, dca_mobile: 4, bombardier: 4, artillerie: 6,
   chasseur: 1, chasseur_furtif: 1, helicoptere: 2, fregate: 40, sous_marin: 40, destroyer: 80, porte_avions: 300 };
 
@@ -768,7 +788,7 @@ function panneauArmee(S) {
       const d = batDef(S, S.carte.bat[k]);
       return `<button class="${k === prod ? 'actif' : ''}" data-act="prod_case" data-case="${k}">${ico(d.icone)} ${esc(d.nom)} <small>niv. ${S.carte.niv[k]}</small></button>`;
     }).join('')}</div>
-    <div class="wf-unites">${unites.map(u => {
+    <div class="wf-unites">${parFamille(S, unites).map(([fam, l]) => `<h4 class="wf-fam">${esc(fam)}</h4>` + l.map(u => {
       const verrou = u.tech && !aTech(S, u.tech);
       const c = coutUnite(u, 1, m.mods, m.spe);
       const temps = u.temps / (1 + 0.25 * (S.carte.niv[prod] - 1)) / (1 + (m.bilan.vitesse - 1) * 0.5) / (1 + 0.07 * (m.mods.robotique || 0)) / S.vitesse;
@@ -791,7 +811,7 @@ function panneauArmee(S) {
           <button class="wf-btn petit" data-act="produire" data-case="${prod}" data-unite="${u.id}">${ico('plus')} Produire</button>
         </div>`}
       </div>`;
-    }).join('')}</div>`;
+    }).join('')).join('')}</div>`;
   }
 
   // Une seule armee : les soldats et leur materiel (armee.rs).
@@ -802,7 +822,7 @@ function panneauArmee(S) {
   const missiles = materiel.filter(x => x.u.domaine === 'missile');
   const ligneMat = x => `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(x.u.icone)}</span><div class="wf-ligne-corps">
       <div class="wf-ligne-titre">${esc(x.u.nom)} <b>× ${fmt(x.n)}</b></div>
-      <div class="wf-ligne-sous">${x.u.domaine === 'missile' ? `portée ${x.u.portee > 900 ? 'illimitée' : x.u.portee + ' cases'}` : `attaque ${x.u.att_sol} · défense ${x.u.defense}`}${EQUIPAGE[x.u.id] ? ` · ${EQUIPAGE[x.u.id]} soldats d'équipage` : ''}</div></div></div>`;
+      <div class="wf-ligne-sous">${x.u.domaine === 'missile' ? `portée ${x.u.portee > 900 ? 'illimitée' : x.u.portee + ' cases'}` : `attaque ${x.u.att_sol} · défense ${x.u.defense}`}${EQUIPAGE[famille(S, x.u.id)] ? ` · ${EQUIPAGE[famille(S, x.u.id)]} soldats d'équipage` : ''}</div></div></div>`;
   return `
   ${titre('Votre armée', 'shield-halved', `<small>Entretien : ${fmt(entretien[0] + 6 * entretien[2], 1)} ${ico('coins')} /min</small>`)}
   <p class="wf-note">${ico('circle-info')} Une seule armée : vos <b>soldats</b> (des habitants formés à la caserne) et leur <b>matériel</b>. Le matériel (chars, artillerie, avions, navires) multiplie la force de vos soldats en attaque et en défense, à condition d'avoir assez de soldats pour l'équiper.</p>
@@ -863,7 +883,7 @@ export function coutRecherche(S, id) {
   if (id.startsWith('am:')) {
     const d = S.defs.ameliorations.find(a => a.id === id.slice(3));
     const n = S.moi.amelio?.[d?.id] || 0;
-    return d && n < d.max ? Math.round(d.cout * Math.pow(1.5, n)) : null;
+    return d && n < d.max ? coutAmelio(d, n) : null;
   }
   const t = S.defs.techs.find(x => x.id === id);
   return t && !S.moi.techs.includes(id) ? t.cout : null;
@@ -1013,9 +1033,9 @@ function iconeRecherche(S, id) {
 // ══════════════════════════════════════════════════════════════════
 // Diplomatie
 // ══════════════════════════════════════════════════════════════════
-function panneauDiplomatie(S) {
+/** Onglet « Nations » du panneau Diplomatie. */
+export function listeNations(S) {
   const m = S.moi;
-  if (!m) return vide('Fondez d\'abord votre nation.', 'flag');
   const autres = [...S.pays.values()].filter(p => p.id !== m.id && !p.elimine).sort((a, b) => b.score - a.score);
   const recues = S.propositions.filter(p => p.a === m.id);
   const envoyees = S.propositions.filter(p => p.de === m.id);
@@ -1027,7 +1047,7 @@ function panneauDiplomatie(S) {
   ${recues.length ? titre('Propositions reçues', 'envelope-open-text') + `<div class="wf-liste">${recues.map(p => {
     const de = S.pays.get(p.de);
     return `<div class="wf-ligne">${drapeau(de)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(de?.nom)}</div>
-      <div class="wf-ligne-sous">propose ${p.genre === 'paix' ? 'un traité de paix' : 'un pacte de non-agression'}</div></div>
+      <div class="wf-ligne-sous">${texteProposition(p)}</div></div>
       <button class="wf-btn petit" data-act="repondre" data-pays="${p.de}" data-genre="${p.genre}" data-accepte="1">${ico('check')} Accepter</button>
       <button class="wf-btn petit secondaire" data-act="repondre" data-pays="${p.de}" data-genre="${p.genre}" data-accepte="0">${ico('xmark')}</button></div>`;
   }).join('')}</div>` : ''}
@@ -1053,9 +1073,10 @@ function panneauDiplomatie(S) {
       <div class="wf-boutons">
         <button class="wf-btn-ic" data-act="voir" data-case="${p.capitale}" title="Voir la capitale">${ico('location-crosshairs')}</button>
         ${rel === 'guerre'
-          ? `<button class="wf-btn petit" data-act="proposer" data-pays="${p.id}" data-genre="paix" ${envoye('paix') ? 'disabled' : ''}>${ico('dove')} Proposer la paix</button>`
+          ? `<button class="wf-btn petit" data-act="paix_form" data-pays="${p.id}">${ico('dove')} ${envoye('paix') ? 'Changer votre offre de paix' : 'Proposer la paix'}</button>`
           : `${!memeBloc ? `<button class="wf-btn petit danger" data-act="guerre" data-pays="${p.id}" ${p.protection > 0 || rel === 'pna' ? 'disabled' : ''} title="${p.protection > 0 ? 'Nation protégée encore ' + duree(p.protection) : 'Coûte 10 d\'influence'}">${ico('burst')} Guerre</button>` : ''}
              ${rel === 'paix' ? `<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="pna" ${envoye('pna') ? 'disabled' : ''}>${ico('handshake')} Pacte</button>` : ''}
+             ${!memeBloc && rel !== 'guerre' ? `<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="alliance" ${envoye('alliance') ? 'disabled' : ''}>${ico('people-group')} Alliance</button>` : ''}
              <button class="wf-btn petit secondaire" data-act="aide_form" data-pays="${p.id}">${ico('box-open')} Aide</button>`}
         ${chefBloc && p.bloc == null ? `<button class="wf-btn petit secondaire" data-act="bloc_inviter" data-pays="${p.id}">${ico('user-plus')} Inviter</button>` : ''}
         ${espion && !memeBloc ? `<span class="wf-menu-espion">
@@ -1064,6 +1085,7 @@ function panneauDiplomatie(S) {
           <button class="wf-btn petit secondaire" data-act="espion" data-pays="${p.id}" data-op="destabilisation" title="25 influence : fait chuter son influence">${ico('bullhorn')} Déstab.</button>
         </span>` : ''}
       </div>
+      ${profilStrategique(S, p)}
       ${p.protection > 0 ? `<div class="wf-ligne-sous">${ico('shield-halved')} Protection des nouveaux venus : ${duree(p.protection)}</div>` : ''}
     </div>`;
   }).join('') || vide('Vous êtes seul au monde… pour l\'instant.', 'earth-europe')}</div>
@@ -1174,8 +1196,8 @@ function marcheObjets(S) {
     }).join('') || vide(filtre ? 'Aucun résultat.' : 'Vous ne possédez encore aucun élément ni produit : cherchez ce que vous voulez acheter.', 'magnifying-glass')}</div>`;
 }
 
-/** Plans de technologies et d'améliorations, achetés au marché (la recherche
- *  n'existe plus : sinon, les laboratoires en inventent de temps en temps). */
+/** Plans de technologies et d'améliorations, achetés au marché (plus
+ *  cher que de les rechercher soi-meme). */
 function marchePlans(S) {
   const m = S.moi;
   const k = S.defs.prix_plan * (m.spe === 'scientifique' ? 0.8 : 1);
@@ -1187,13 +1209,13 @@ function marchePlans(S) {
       <div class="wf-ligne-corps"><b>${esc(nom)}</b>${extra}<small>${esc(desc)}</small></div>
       ${possede ? '<span class="wf-puce accent">Acquis</span>' : `<button class="wf-btn petit" data-act="acheter_plan" data-plan="${id}" ${m.res[0] >= prix ? '' : 'disabled'}>${fmt(prix)} ${ico('coins')}</button>`}
     </div>`;
-  return `<div class="wf-info">${ico('scroll')} Achetez les plans des technologies et des améliorations. Vos <b>laboratoires</b> en inventent aussi tout seuls de temps en temps (plus vous avez de niveaux, plus c'est fréquent).</div>
+  return `<div class="wf-info">${ico('scroll')} Achetez les plans des technologies et des améliorations. Moins cher : les rechercher vous-même avec vos <b>laboratoires</b>, qui font aussi des percées de temps en temps.</div>
     <div class="wf-fab-niveaux">${S.defs.branches.map(b => `<button class="wf-chip ${b.id === branche ? 'actif' : ''}" data-act="branche_plans" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>
     ${titre('Technologies', 'flask')}
     <div class="wf-liste">${techs.map(t => ligne(t.id, t.nom, t.desc, t.icone, Math.round(t.cout * k), m.techs.includes(t.id))).join('')}</div>
     ${amelios.length ? titre('Améliorations', 'arrow-up-right-dots') + `<div class="wf-liste">${amelios.map(a => {
       const n = m.amelio?.[a.id] || 0;
-      return ligne('am:' + a.id, a.nom, a.desc, a.icone, Math.round(a.cout * Math.pow(1.5, n) * k), n >= a.max, ` <small>niv. ${n} / ${a.max}</small>`);
+      return ligne('am:' + a.id, a.nom, a.desc, a.icone, Math.round(coutAmelio(a, n) * k), n >= a.max, ` <small>niv. ${n} / ${a.max}</small>`);
     }).join('')}</div>` : ''}`;
 }
 
@@ -1251,7 +1273,7 @@ function prixUnite(S, u) {
 }
 
 function listeEquipement(S, prefixe) {
-  return S.defs.unites.filter(u => u.id !== 'missile_nucleaire').map(u => {
+  return parFamille(S, S.defs.unites.filter(u => u.id !== 'missile_nucleaire')).map(([fam, l]) => `<h4 class="wf-fam">${esc(fam)}</h4>` + l.map(u => {
     const px = prixUnite(S, u);
     const sansTech = u.tech && !aTech(S, u.tech);
     const revente = Math.floor(px / (sansTech ? 2.5 : 1.5) * 0.6);
@@ -1263,7 +1285,7 @@ function listeEquipement(S, prefixe) {
       <button class="wf-btn petit" data-act="acheter_unite" data-unite="${u.id}" data-champ="${prefixe}-${u.id}" ${S.moi.res[0] < px ? 'disabled' : ''}>Acheter</button>
       <button class="wf-btn petit secondaire" data-act="vendre_unite" data-unite="${u.id}" data-champ="${prefixe}-${u.id}" ${possede ? '' : 'disabled'}>Vendre</button>
     </div>`;
-  }).join('');
+  }).join('')).join('');
 }
 
 /** Materiel d'un type (vendable). */
@@ -1274,12 +1296,12 @@ function aurepos(S, type) {
 function listeServices(S, prefixe) {
   const services = [
     ['recherche', 'Points de recherche', 'flask', 12, 'Ajoutés à votre réserve de recherche.'],
-    ['influence', 'Influence', 'handshake', 30, 'Pour annexer, déclarer une guerre ou espionner.'],
+    ['influence', 'Influence', 'handshake', 150, 'Pour les politiques, le Conseil mondial, les embargos, la guerre et l\'espionnage.'],
   ];
   const dispo = { recherche: S.moi.recherche_stock, influence: S.moi.influence };
   return services.map(([id, nom, ic, px, desc]) => `<div class="wf-menu-item" title="${esc(desc)}">
       <span class="wf-bat-ic">${ico(ic)}</span>
-      <div class="wf-ligne-corps"><b>${nom}</b><small>Achat ${px} ${ico('coins')} · revente ${px / 2} ${ico('coins')} le point · vous en avez ${fmt(dispo[id])}</small></div>
+      <div class="wf-ligne-corps"><b>${nom}</b><small>Achat ${px} ${ico('coins')} · revente ${id === 'influence' ? px / 5 : px / 2} ${ico('coins')} le point · vous en avez ${fmt(dispo[id])}</small></div>
       <input type="number" min="1" max="5000" value="50" id="${prefixe}-${id}" data-garder class="wf-qte">
       <button class="wf-btn petit" data-act="acheter_service" data-service="${id}" data-champ="${prefixe}-${id}">Acheter</button>
       <button class="wf-btn petit secondaire" data-act="vendre_service" data-service="${id}" data-champ="${prefixe}-${id}">Vendre</button>
@@ -1398,7 +1420,7 @@ function panneauAide(S) {
   <div class="wf-guide-but">${ico('bullseye')}<div><b>Le but du jeu</b><p>Faire de votre pays la <b>première puissance mondiale</b> au classement général : économie, science, armée, territoire et diplomatie comptent. Le monde est partagé avec les autres joueurs et continue de tourner en votre absence.</p></div>
     <button class="wf-btn petit" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button></div>
   <h3>${ico('flag')} Premiers pas</h3>
-  <p>Choisissez votre pays (sur la carte du monde, un vrai pays libre : vous recevez tout son territoire), ou fondez votre nation sur une carte aléatoire. Faites un <b>clic gauche</b> sur une de vos cases pour construire : des <b>mines</b> sur les gisements (une par type de minerai) ou des carrières, une <b>centrale</b> pour l'électricité, une <b>raffinerie</b> et un <b>complexe industriel</b> pour fabriquer, et des <b>laboratoires</b> qui inventent parfois des technologies (sinon, achetez les plans au marché). Cliquez sur un autre pays pour l'attaquer, lui proposer la paix ou une alliance. Les nouvelles nations sont protégées de toute déclaration de guerre pendant quelques heures.</p>
+  <p>Choisissez votre pays (sur la carte du monde, un vrai pays libre : vous recevez tout son territoire), ou fondez votre nation sur une carte aléatoire. Faites un <b>clic gauche</b> sur une de vos cases pour construire : des <b>mines</b> sur les gisements (une par type de minerai) ou des carrières, une <b>centrale</b> pour l'électricité, une <b>raffinerie</b> et un <b>complexe industriel</b> pour fabriquer, et des <b>laboratoires</b> pour la recherche (les plans s'achètent aussi au marché, plus cher). Le prix d'un bâtiment monte avec le nombre de bâtiments du même type : variez. Cliquez sur un autre pays pour l'attaquer, lui proposer la paix ou une alliance. Les nouvelles nations sont protégées de toute déclaration de guerre pendant quelques heures.</p>
   <h3>${ico('map-location-dot')} Faire grandir son pays</h3>
   <p>Comme dans OpenFront, votre pays grandit avec vos <b>troupes</b>. Faites un <b>clic droit</b> sur une case : une part de votre réserve (curseur « Envoyer » en bas à gauche de la carte) part s'en emparer, case par case, en commençant par celle que vous avez visée. Sur une terre neutre, votre pays s'agrandit ; chez une nation avec qui vous êtes en guerre, vous l'envahissez (son relief, ses forts et ses troupes résistent) ; sur une côte lointaine, vos troupes débarquent depuis un chantier naval. Le <b>clic gauche</b> sert à construire.</p>
   <h4>${ico('gears')} Minerais et fabrication</h4>
@@ -1406,7 +1428,7 @@ function panneauAide(S) {
   <h3>${ico('gem')} Ressources</h3>
   <p>Chaque région a ses gisements : filons de minerais (collines, montagnes, déserts), uranium (montagnes, toundra), minéraux rares (forêts, collines), et cratères de météorite (très rares). Une carrière extrait des minerais n'importe où. Ce qui vous manque s'achète au <b>marché mondial</b> ou se négocie avec vos alliés. L'<b>électricité</b> n'est pas stockée : si la consommation dépasse la production, tous les bâtiments consommateurs tournent au ralenti.</p>
   <h3>${ico('flask')} Recherche</h3>
-  <p>Quatre branches (militaire, économie, diplomatie, industrie) débloquent bâtiments, unités et bonus. Les branches se croisent : les chars demandent la sidérurgie, les missiles l'aérospatiale, le nucléaire militaire le nucléaire civil.</p>
+  <p>Cinq branches (militaire, économie, société, diplomatie, industrie) débloquent bâtiments, unités et bonus. Les premières technologies prennent quelques minutes, les dernières plusieurs heures : choisissez l'ordre. La file d'attente travaille même quand vous dormez, et vos laboratoires font parfois une <b>percée</b>. Les branches se croisent : les chars demandent la sidérurgie, les missiles l'aérospatiale, le nucléaire militaire le nucléaire civil.</p>
   <h3>${ico('person-military-rifle')} Une seule armée : soldats et matériel</h3>
   <p>Vos <b>soldats</b> sont des habitants formés à la caserne. <b>Clic droit</b> sur une case : une part de vos soldats y part (terre neutre : annexion ; pays en guerre : invasion ; côte : débarquement). Relief et <b>fortifications</b> avantagent le défenseur. Le <b>matériel</b> (chars, artillerie, avions, navires) se produit dans les bâtiments militaires ou s'achète au marché : il multiplie la force de vos soldats en attaque et en défense, s'ils sont assez nombreux pour l'équiper. Un soldat tué est un habitant en moins.</p>
   <h3>${ico('explosion')} Batailles</h3>
@@ -1422,6 +1444,11 @@ function panneauAide(S) {
   <p><b>Comment tirer :</b> 1. recherchez « Missiles de croisière » et « Dissuasion nucléaire » (branche militaire) ; 2. construisez un <b>silo à missiles</b> ; 3. cliquez sur le silo et produisez un missile (le nucléaire demande de l'uranium enrichi) ; 4. déclarez la guerre à la cible (Diplomatie) ; 5. cliquez sur une case du pays visé, « Frappes », puis choisissez le missile et confirmez.</p>
   <h3>${ico('face-smile')} Opinion publique et régime</h3>
   <p>Chaque pays garde le <b>régime</b> de son vrai pays (démocratie, dictature ou régime communiste), sans pouvoir en changer. Sous une dictature, la population est plus <b>docile</b> : elle se plaint beaucoup moins. L'<b>opinion</b> (sur 100, dans Mon pays) baisse avec une TVA au-dessus de 20 %, le chômage, les guerres et leurs morts, les habitants d'une autre religion ; elle monte avec les hôpitaux et services, les victoires et une TVA basse. Sous 40 : <b>grèves</b> (moins de travailleurs), moins de recrues, plus de révoltes. Sous 25 : <b>révoltes populaires</b>.</p>
+  <h3>${ico('chess')} Stratégie : gouverner, c'est choisir</h3>
+  <p>Le menu <b>Stratégie</b> donne un cap à votre pays. Les <b>politiques</b> ont toutes un avantage et un prix : une par domaine, un emplacement au départ, puis d'autres à 5, 15 et 30 technologies. L'<b>ambition</b> donne des bonus permanents en trois paliers. Toutes les quelques heures, une <b>décision</b> vous attend : sans réponse au bout de 12 heures, l'option la plus prudente est choisie pour vous. Trois <b>missions</b> par jour rapportent crédits, recherche et influence. Le <b>conseiller</b> vous dit ce qui cloche.</p>
+  <h3>${ico('building-columns')} Commerce, Conseil mondial, grands projets</h3>
+  <p>Un <b>accord commercial</b> enrichit les deux pays chaque minute. Un <b>embargo</b> affaiblit un rival sans guerre. Au <b>Conseil mondial</b>, tous les pays votent des résolutions : sanctions, casques bleus, trêve, interdiction du nucléaire… Vos ambassades et votre influence vous donnent des voix. Les <b>grands projets</b> n'existent qu'en un exemplaire au monde : le premier qui finit garde le bonus, et prendre sa capitale, c'est prendre le projet.</p>
+  <p>Une <b>paix</b> peut être blanche, payée par l'un des camps, ou accompagnée d'un retour des provinces. Elle est suivie d'une trêve de 24 heures. Une guerre trop longue lasse la population.</p>
   <h3>${ico('people-group')} Diplomatie et blocs</h3>
   <p>Pactes de non-agression, traités de paix, aide en ressources et espionnage. Les <b>blocs</b> fonctionnent comme de grandes alliances : vision partagée, trésor commun, canal privé, et <b>défense collective</b> — attaquer un membre, c'est attaquer tout le bloc.</p>
   <h3>${ico('keyboard')} Raccourcis</h3>
@@ -1575,7 +1602,7 @@ const NOMS_EFFETS = {
   construction: ['Vitesse de construction', 'helmet-safety', v => `+${Math.round(v * 100)} %`],
   electricite: ['Électricité', 'bolt', v => `+${Math.round(v)}`],
   croissance: ['Croissance de la population', 'people-group', v => `+${Math.round(v * 100)} %`],
-  invention: ['Inventions des laboratoires', 'flask', v => `+${Math.round(v * 100)} %`],
+  invention: ['Percées des laboratoires', 'flask', v => `+${Math.round(v * 100)} %`],
   interception: ['Missiles abattus', 'crosshairs', v => `+${Math.round(v * 100)} %`],
   credits: ['Crédits', 'coins', v => `+${Math.round(v * 100)} %`],
 };
@@ -2224,12 +2251,13 @@ function panneauParametres(S) {
 
 export const PANNEAUX = {
   pays: { titre: 'Mon pays', icone: 'flag', rendre: panneauPays },
+  strategie: { titre: 'Stratégie', icone: 'chess', rendre: panneauStrategie },
   population: { titre: 'Population', icone: 'people-group', rendre: panneauPopulation },
   construction: { titre: 'Construction', icone: 'helmet-safety', rendre: panneauConstruction },
   fabrication: { titre: 'Fabrication', icone: 'gears', rendre: panneauFabrication },
   armee: { titre: 'Armée', icone: 'person-military-rifle', rendre: panneauArmee },
   recherche: { titre: 'Recherche', icone: 'flask', rendre: panneauRecherche },
-  diplomatie: { titre: 'Diplomatie', icone: 'handshake', rendre: panneauDiplomatie },
+  diplomatie: { titre: 'Diplomatie', icone: 'building-columns', rendre: panneauDiplomatie },
   blocs: { titre: 'Blocs & alliances', icone: 'people-group', rendre: panneauBlocs },
   marche: { titre: 'Marché mondial', icone: 'scale-balanced', rendre: panneauMarche },
   classement: { titre: 'Classements', icone: 'ranking-star', rendre: panneauClassement },
@@ -2288,7 +2316,7 @@ export function actionsRadiales(S, i) {
       const sous = cats.map(cat => ({
         ico: ICONES_CAT[cat] || 'helmet-safety', label: cat,
         sous: possibles.filter(d => d.categorie === cat).map(d => {
-          const c = coutBatiment(d, 1, m.mods, m.spe);
+          const c = coutBatiment(d, 1, m.mods, m.spe, m);
           const exige = manqueProduit(S, d);
           return { ico: d.icone, label: d.nom, info: exige || coutTexte(S, c) + (d.produit ? ' · ' + nomObjet(S, d.produit).toLowerCase() : ''), act: 'construire', data: { case: i, bat: d.id }, off: !peutPayer(S, c) || !!exige };
         }),
@@ -2299,7 +2327,7 @@ export function actionsRadiales(S, i) {
       const d = batDef(S, b);
       const niv = S.carte.niv[i];
       if (niv < m.mods.niv_max) {
-        const c = coutBatiment(d, niv + 1, m.mods, m.spe);
+        const c = coutBatiment(d, niv + 1, m.mods, m.spe, m);
         const exige = manqueProduit(S, d);
         items.push({ ico: 'arrow-up', label: `Améliorer (niveau ${niv + 1})`, info: exige || coutTexte(S, c), act: 'ameliorer', data: { case: i }, off: !peutPayer(S, c) || !!exige });
       }
@@ -2313,7 +2341,9 @@ export function actionsRadiales(S, i) {
             return { ico: u.icone, label: `×${q}`, info: coutTexte(S, c), act: 'produire', data: { case: i, unite: u.id, qte: q }, off: !peutPayer(S, c) };
           }) };
         });
-        items.push({ ico: 'hammer', label: 'Produire', sous: sousP });
+        // Beaucoup de modeles : un sous-menu par famille (chasseurs, chars...).
+        const groupes = parFamille(S, produisibles.map((u, k) => ({ u, k })), x => x.u);
+        items.push({ ico: 'hammer', label: 'Produire', sous: produisibles.length <= 8 ? sousP : groupes.map(([nom, l]) => (l.length === 1 ? sousP[l[0].k] : { ico: l[0].u.icone, label: nom, sous: l.map(x => sousP[x.k]) })) });
       }
       // Silo : tirer missiles ET armes non conventionnelles directement depuis le menu rond.
       if (b === 'silo') {
@@ -2371,10 +2401,13 @@ export function actionsRadiales(S, i) {
     const allies = m.bloc != null && m.bloc === p.bloc;
     const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
     const diplo = [];
-    if (rel === 'guerre') diplo.push({ ico: 'dove', label: 'Proposer la paix', act: 'proposer', data: { pays: p.id, genre: 'paix' }, off: envoyee('paix') });
+    if (rel === 'guerre') diplo.push({ ico: 'dove', label: envoyee('paix') ? 'Changer votre offre de paix' : 'Proposer la paix', act: 'paix_form', data: { pays: p.id } });
     else if (!allies) diplo.push({ ico: 'burst', label: 'Déclarer la guerre', act: 'guerre', data: { pays: p.id }, danger: true });
     if (rel === 'paix' && !allies) diplo.push({ ico: 'file-signature', label: 'Pacte de non-agression', act: 'proposer', data: { pays: p.id, genre: 'pna' }, off: envoyee('pna') });
     if (rel !== 'guerre' && !allies) diplo.push({ ico: 'people-group', label: 'Proposer une alliance', act: 'proposer', data: { pays: p.id, genre: 'alliance' }, off: envoyee('alliance') });
+    const accord = accordsDe(S, m.id).includes(p.id), emb = embargoContre(S, m.id, p.id);
+    if (rel !== 'guerre' && !accord && !emb) diplo.push({ ico: 'scale-balanced', label: 'Accord commercial', info: 'Des crédits pour vos deux pays', act: 'proposer', data: { pays: p.id, genre: 'commerce' }, off: envoyee('commerce') });
+    if (!allies) diplo.push({ ico: 'ban', label: emb ? 'Lever l\'embargo' : 'Embargo', info: emb ? '' : '25 d\'influence', act: 'embargo', data: { pays: p.id }, danger: !emb });
     diplo.push({ ico: 'box-open', label: 'Envoyer une aide', act: 'aide_form', data: { pays: p.id } });
     diplo.push({ ico: 'user-secret', label: 'Espionner', sous: [
       { ico: 'bomb', label: 'Sabotage', act: 'espion', data: { pays: p.id, op: 'sabotage' } },
