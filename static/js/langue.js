@@ -117,6 +117,7 @@ export function choisirLangue(l) {
 export const TACTILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const GESTES = {
   fr: [
+    [/<b>Glissez<\/b> la carte pour vous déplacer, <b>molette<\/b> pour zoomer/g, '<b>Glissez</b> la carte pour vous déplacer, <b>pincez</b> pour zoomer'],
     [/<b>molette<\/b> pour zoomer, <b>clic droit \+ glisser<\/b> pour pivoter/g, '<b>pincez</b> pour zoomer, <b>tournez deux doigts</b> pour pivoter'],
     [/Passez la souris dessus pour/g, 'Touchez une ressource pour'],
     [/Faites un (<b>)?clic droit(<\/b>)? sur/g, '$1Restez appuyé$2 sur'], [/<b>Clic droit sur/g, '<b>Restez appuyé sur'],
@@ -128,6 +129,7 @@ const GESTES = {
     [/ \(Échap\)/g, ''],
   ],
   en: [
+    [/<b>wheel<\/b> to zoom/g, '<b>pinch</b> to zoom'],
     [/use the <b>wheel<\/b> to zoom/g, '<b>pinch</b> to zoom'], [/<b>right-click \+ drag<\/b>/g, '<b>twist two fingers</b>'],
     [/Hover over it/g, 'Tap a resource'],
     [/Right-click/g, 'Long-press'], [/right-click/g, 'long-press'], [/Left-click/g, 'Tap'], [/left-click/g, 'tap'],
