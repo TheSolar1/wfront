@@ -1574,6 +1574,9 @@ if (vHaut > -0.05) {
     let bas = null;
     const pointeurs = new Map();
     cv.addEventListener('contextmenu', e => e.preventDefault());
+    // Au doigt, un appui long vaut un clic droit (s'etendre, attaquer).
+    let appui = 0;
+    const lacher = () => { clearTimeout(appui); appui = 0; };
     cv.addEventListener('pointerdown', e => {
       cv.setPointerCapture(e.pointerId);
       pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1585,12 +1588,20 @@ if (vHaut > -0.05) {
         bas.milieuY = (a.y + b.y) / 2;
         bas.bouge = true; // deux doigts : jamais un clic
       }
+      lacher();
+      if (e.pointerType === 'touch' && pointeurs.size === 1) appui = setTimeout(() => {
+        if (!bas || bas.bouge || pointeurs.size !== 1) return;
+        bas.bouge = true; // le doigt qui se releve ne compte plus comme un clic
+        try { navigator.vibrate?.(20); } catch (x) {}
+        this.rappels.clicDroit?.(this.caseSous(e.clientX, e.clientY), e);
+      }, 500);
     });
     cv.addEventListener('pointermove', e => {
       if (pointeurs.has(e.pointerId)) pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (!bas) { this.survol(e); return; }
       const dx = e.clientX - bas.x, dy = e.clientY - bas.y;
-      if (Math.abs(dx) + Math.abs(dy) > 5) bas.bouge = true;
+      // Un doigt tremble plus qu'une souris.
+      if (Math.abs(dx) + Math.abs(dy) > (e.pointerType === 'touch' ? 14 : 5)) { bas.bouge = true; lacher(); }
       if (!bas.bouge) return;
       if (pointeurs.size === 2 && bas.pinch) {
         // Deux doigts : pincer = zoom, tourner = pivoter la vue,
@@ -1620,6 +1631,7 @@ if (vHaut > -0.05) {
       }
     });
     const fin = e => {
+      lacher();
       pointeurs.delete(e.pointerId);
       if (!bas) return;
       // Un doigt se relève après un geste à deux doigts : on repart du
@@ -1637,7 +1649,7 @@ if (vHaut > -0.05) {
       if (pointeurs.size === 0) bas = null;
     };
     cv.addEventListener('pointerup', fin);
-    cv.addEventListener('pointercancel', e => { pointeurs.delete(e.pointerId); bas = null; });
+    cv.addEventListener('pointercancel', e => { lacher(); pointeurs.delete(e.pointerId); bas = null; });
     cv.addEventListener('pointerleave', () => { this.survolMesh.visible = false; this.rappels.survol?.(null); });
     cv.addEventListener('wheel', e => {
       e.preventDefault();

@@ -1205,7 +1205,18 @@
   "<i class=\"ico\" style=\"--ic:url('__P__/static/img/solid/plug-circle-xmark.svg')\"></i> Connexion perdue — reconnexion en cours…": "<i class=\"ico\" style=\"--ic:url('__P__/static/img/solid/plug-circle-xmark.svg')\"></i> Connection lost — reconnecting…",
   "Connexion au monde…": "Connecting to the world…",
   "Pétrole, métal, uranium, terres rares : chaque région a ses gisements. Exploitez-les, échangez-les au marché mondial ou disputez-les par les armes.": "Oil, metal, uranium, rare minerals: each region has its deposits. Exploit them, trade them on the world market or fight over them.",
-  "Cinq branches — militaire, économie, société, diplomatie, industrie — et plus de quarante technologies qui s'entrecroisent, de la conscription à la dissuasion nucléaire.": "Five branches — military, economy, society, diplomacy, industry — and more than forty interlocking technologies, from conscription to nuclear deterrence."
+  "Cinq branches — militaire, économie, société, diplomatie, industrie — et plus de quarante technologies qui s'entrecroisent, de la conscription à la dissuasion nucléaire.": "Five branches — military, economy, society, diplomacy, industry — and more than forty interlocking technologies, from conscription to nuclear deterrence.",
+  "<em>Touchez encore pour valider</em>": "<em>Tap again to confirm</em>",
+  "Un doigt": "One finger",
+  "Pincer": "Pinch",
+  "Tourner deux doigts": "Twist two fingers",
+  "Pivoter la carte": "Rotate the map",
+  "Glisser deux doigts vers le haut ou le bas": "Drag two fingers up or down",
+  "Incliner": "Tilt",
+  "Appui court": "Tap",
+  "Actions de la case": "Tile actions",
+  "Appui long": "Long press",
+  "S'étendre ou attaquer": "Expand or attack"
  },
  "serveur": {
   "Aucun code actif : redémarrez le serveur.": "No active code: restart the server.",

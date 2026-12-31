@@ -7,7 +7,7 @@
 // ══════════════════════════════════════════════════════════════════
 
 import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
-import { LANGUE, tr } from './langue.js';
+import { LANGUE, tr, TACTILE } from './langue.js';
 import { panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Peace', guerre: 'War', pna: 'Non-aggression pact' };
@@ -1452,7 +1452,14 @@ function panneauAide(S) {
   <h3>${ico('people-group')} Diplomacy and blocs</h3>
   <p>Non-aggression pacts, peace treaties, resource aid and espionage. <b>Blocs</b> work like great alliances: shared vision, common treasury, private channel, and <b>collective defence</b> — attacking one member means attacking the whole bloc.</p>
   <h3>${ico('keyboard')} Shortcuts</h3>
-  <table class="wf-table"><tbody>
+  ${TACTILE ? `<table class="wf-table"><tbody>
+    <tr><td>One finger</td><td>Move the map</td></tr>
+    <tr><td>Pinch</td><td>Zoom</td></tr>
+    <tr><td>Twist two fingers</td><td>Rotate the map</td></tr>
+    <tr><td>Drag two fingers up or down</td><td>Tilt</td></tr>
+    <tr><td>Tap</td><td>Tile actions</td></tr>
+    <tr><td>Long press</td><td>Expand or attack</td></tr>
+  </tbody></table>` : `<table class="wf-table"><tbody>
     <tr><td>Drag (left-click)</td><td>Move the map</td></tr>
     <tr><td>Drag (right-click) or Shift + drag</td><td>Rotate / tilt</td></tr>
     <tr><td>Wheel</td><td>Zoom</td></tr>
@@ -1461,7 +1468,7 @@ function panneauAide(S) {
     <tr><td>Double-click</td><td>Centre and zoom in</td></tr>
     <tr><td>Esc</td><td>Cancel the current order / deselect</td></tr>
     <tr><td>1 to 9</td><td>Open the panels</td></tr>
-  </tbody></table>
+  </tbody></table>`}
   <h3>${ico('book')} Unit encyclopedia</h3>
   <table class="wf-table petit"><thead><tr><th>Unit</th><th class="num">Land</th><th class="num">Air</th><th class="num">Sea</th><th class="num">Def.</th><th class="num">HP</th><th class="num">Spd.</th></tr></thead><tbody>
   ${u.map(x => `<tr><td>${ico(x.icone)} ${esc(x.nom)}</td><td class="num">${x.att_sol}</td><td class="num">${x.att_air}</td><td class="num">${x.att_mer}</td><td class="num">${x.defense}</td><td class="num">${x.pv}</td><td class="num">${x.vitesse}</td></tr>`).join('')}

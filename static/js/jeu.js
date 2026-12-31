@@ -7,7 +7,7 @@
 import { Carte } from './carte.js';
 import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
-import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue } from './langue.js';
+import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue, TACTILE, geste } from './langue.js';
 import { conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
@@ -366,6 +366,8 @@ function ouvrirPanneau(id, opts = {}) {
     $('#wf-panneau-corps').scrollTop = 0;
   }
   majMenu();
+  // Telephone : la barre du bas defile jusqu'a l'entree ouverte.
+  if (PETIT_ECRAN.matches) document.querySelector('.wf-menu-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   majPanneau(true);
 }
 
@@ -380,7 +382,7 @@ function majPanneau(force) {
     if (p.partiel) majChat();
     return;
   }
-  const html = p.rendre(S);
+  const html = geste(p.rendre(S));
   if (force || html !== dernierRendu) {
     const gardes = {};
     el.querySelectorAll('[data-garder]').forEach(i => { if (i.id) gardes[i.id] = i.value; });
@@ -450,6 +452,12 @@ function ouvrirRadial(i, e) {
   // Toujours le menu rond (jamais le panneau d'info auto) — demande utilisateur.
   if (items.length === 0) return;
   const r = $('#wf-carte').getBoundingClientRect();
+  if (TACTILE) {
+    radial = { i, pile: [items], x: 0, y: 0, ouvert: performance.now(), vx: e.clientX - r.left, vy: e.clientY - r.top };
+    S.carte.selectionnerCase(i);
+    dessinerRadial();
+    return;
+  }
   const x = Math.max(130, Math.min(r.width - 130, e.clientX - r.left));
   const y = Math.max(130, Math.min(r.height - 150, e.clientY - r.top));
   radial = { i, pile: [items], x, y };
@@ -464,9 +472,31 @@ function fermerRadial() {
   if (S.selCase == null) S.carte.selectionnerCase(null);
 }
 
+/** Au doigt, chaque rond porte son nom : l'anneau s'etire (ovale) pour que
+ *  les noms tiennent dans l'ecran. Renvoie la place de chaque rond. */
+function anneauTactile(n) {
+  const r = $('#wf-carte').getBoundingClientRect();
+  const maxX = Math.max(60, Math.min(230, r.width / 2 - 42)), maxY = Math.max(60, r.height / 2 - 48);
+  const tour = (a, b) => 2 * Math.PI * Math.sqrt((a * a + b * b) / 2);
+  const voulu = n * 86;
+  let a = Math.min(maxX, 116), b = Math.min(maxY, 122);
+  while (tour(a, b) < voulu && (a < maxX || b < maxY)) { a = Math.min(maxX, a + 3); b = Math.min(maxY, b + 3); }
+  // Ecart egal le long de l'ovale.
+  const pas = 360, cumul = [0], pt = k => { const t = -Math.PI / 2 + 2 * Math.PI * k / pas; return [Math.cos(t) * a, Math.sin(t) * b]; };
+  for (let k = 1; k <= pas; k++) { const [x, y] = pt(k), [u, v] = pt(k - 1); cumul.push(cumul[k - 1] + Math.hypot(x - u, y - v)); }
+  const places = Array.from({ length: n }, (_, k) => pt(cumul.findIndex(c => c >= cumul[pas] * k / n)));
+  // Ecran couche : trop bas pour lire au centre, le prix passe a cote.
+  const cote = b < 105 && r.width > 2 * a + 270;
+  radial.x = Math.max(a + 44, Math.min(r.width - a - (cote ? 224 : 44), radial.vx));
+  radial.y = Math.max(b + 32, Math.min(r.height - b - 58, radial.vy));
+  return { places, large: cote ? 170 : Math.max(92, 2 * a - 100), cote: cote ? a + 48 : 0 };
+}
+
 function dessinerRadial() {
   const el = $('#wf-radial');
   const items = radial.pile[radial.pile.length - 1];
+  radial.arme = null;
+  if (TACTILE) return dessinerRadialTactile(el, items);
   const n = items.length;
   const R = n <= 5 ? 92 : n <= 8 ? 114 : 138;
   const p = S.carte.proprio[radial.i] >= 0 ? S.pays.get(S.carte.proprio[radial.i]) : null;
@@ -486,6 +516,44 @@ function dessinerRadial() {
   el.classList.remove('ouvert'); void el.offsetWidth; el.classList.add('ouvert');
 }
 
+function dessinerRadialTactile(el, items) {
+  const { places, large, cote } = anneauTactile(items.length);
+  const p = S.carte.proprio[radial.i] >= 0 ? S.pays.get(S.carte.proprio[radial.i]) : null;
+  const sous = radial.pile.length > 1;
+  el.style.left = radial.x + 'px';
+  el.style.top = radial.y + 'px';
+  el.innerHTML = items.map((it, k) => `<button class="wf-rad-btn ${it.danger ? 'danger' : ''} ${it.off ? 'off' : ''} ${it.sous ? 'groupe' : ''}"
+      style="--dx:${places[k][0].toFixed(1)}px;--dy:${places[k][1].toFixed(1)}px;--k:${k}" data-tact="${k}">${ico(it.ico)}<span class="wf-rad-nom">${esc(it.label)}</span></button>`).join('')
+    + `<div class="wf-rad-coeur ${cote ? 'cote' : ''}" style="max-width:${large}px;left:${cote}px"><b>${esc(nomCase(S, radial.i))}${p ? ` · ${esc(p.nom)}` : ''}</b><span></span>
+      <button data-rad="retour">${ico(sous ? 'arrow-left' : 'xmark')} ${sous ? 'Retour' : 'Fermer'}</button></div>`;
+  el.hidden = false;
+  el.classList.remove('ouvert'); void el.offsetWidth; el.classList.add('ouvert');
+}
+/** Toucher un rond. Ce qui coute ou ne se rattrape pas demande un second
+ *  appui, une fois le prix lu ; un rond grise dit pourquoi il l'est. */
+function toucherRadial(b) {
+  const k = +b.dataset.tact, it = radial.pile[radial.pile.length - 1][k];
+  if (it.sous && !it.off) { radial.pile.push(it.sous); dessinerRadial(); return; }
+  const lire = it.off || (radial.arme !== k && (it.danger || ['construire', 'ameliorer', 'produire', 'embargo'].includes(it.act)));
+  if (lire) {
+    radial.arme = it.off ? null : k;
+    $('#wf-radial').querySelectorAll('.wf-rad-btn').forEach(x => x.classList.toggle('arme', x === b && !it.off));
+    $('#wf-radial').querySelector('.wf-rad-coeur > span').innerHTML = `${esc(it.label)}${it.info ? `<small>${esc(it.info)}</small>` : ''}${it.off ? '' : '<em>Touchez encore pour valider</em>'}`;
+    return;
+  }
+  // Un vrai bouton data-act, pour le gestionnaire commun.
+  const f = document.createElement('button');
+  f.dataset.act = it.act;
+  for (const [c, v] of Object.entries(it.data || {})) f.setAttribute('data-' + c, v);
+  f.hidden = true;
+  $('#wf-carte').appendChild(f);
+  f.click(); f.remove();
+  fermerRadial();
+}
+
+// Safari ignore parfois touch-action : on refuse aussi son zoom de page.
+document.addEventListener('gesturestart', e => e.preventDefault());
+
 function initRadial() {
   const el = $('#wf-radial');
   const label = () => el.querySelector('.wf-rad-label');
@@ -499,6 +567,10 @@ function initRadial() {
   el.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b || !radial) return;
+    // Le navigateur envoie aussi un clic a l'endroit de l'appui qui vient
+    // d'ouvrir le menu : sans cela, il toucherait aussitot « Fermer ».
+    if (TACTILE && performance.now() - radial.ouvert < 350) { e.stopPropagation(); return; }
+    if (b.dataset.tact != null) { e.stopPropagation(); toucherRadial(b); return; }
     if (b.dataset.rad === 'retour') {
       if (radial.pile.length > 1) { radial.pile.pop(); dessinerRadial(); } else fermerRadial();
       return;
@@ -727,7 +799,7 @@ function majInspecteur(force) {
 // suit quand on deplace la camera (sauf sur petit ecran, ou il reste
 // en bas). Au-dessus de chaque chantier / production en cours, une
 // etiquette affiche le temps restant, interpole entre deux ticks.
-const PETIT_ECRAN = matchMedia('(max-width: 760px)');
+const PETIT_ECRAN = matchMedia('(max-width: 760px), (max-height: 480px)');
 let recuA = performance.now();
 const etiquettes = new Map(); // cle -> element
 
@@ -883,7 +955,7 @@ function demarrerOrdre(type, a, genre) {
   S.carte.visee = true;
   if (portee) S.carte.setZone(S.g.rayon(a.case, portee), couleur); else S.carte.setZone(null);
   const c = $('#wf-consigne');
-  c.innerHTML = `${ico('crosshairs')} ${esc(texte)} <button class="wf-lien" data-act="annuler_ordre">Annuler (Échap)</button>`;
+  c.innerHTML = `${ico('crosshairs')} ${esc(texte)} <button class="wf-lien" data-act="annuler_ordre">${TACTILE ? 'Annuler' : 'Annuler (Échap)'}</button>`;
   c.hidden = false;
 }
 
@@ -900,7 +972,7 @@ function demarrerOrdreSpecial(objet) {
   S.carte.visee = true;
   S.carte.setZone(null);
   const c = $('#wf-consigne');
-  c.innerHTML = `${ico('crosshairs')} Choisissez la cible de la ${esc(nomObjet(S, objet).toLowerCase())} (portée illimitée, depuis votre silo). <button class="wf-lien" data-act="annuler_ordre">Annuler (Échap)</button>`;
+  c.innerHTML = `${ico('crosshairs')} Choisissez la cible de la ${esc(nomObjet(S, objet).toLowerCase())} (portée illimitée, depuis votre silo). <button class="wf-lien" data-act="annuler_ordre">${TACTILE ? 'Annuler' : 'Annuler (Échap)'}</button>`;
   c.hidden = false;
 }
 
@@ -1061,11 +1133,11 @@ function toast(texte, type = 'info', icone, caseCible) {
   const el = document.createElement('div');
   el.className = 'wf-toast ' + type;
   const ic = icone || { ok: 'circle-check', err: 'circle-xmark', alerte: 'triangle-exclamation', info: 'circle-info' }[type];
-  el.innerHTML = `${ico(ic)}<span>${esc(texte)}</span>`;
+  el.innerHTML = `${ico(ic)}<span>${esc(geste(texte))}</span>`;
   if (caseCible != null) { el.classList.add('cliquable'); el.onclick = () => { S.carte.centrerSur(caseCible); choisirCase(caseCible); }; }
   const zone = $('#wf-toasts');
   zone.appendChild(el);
-  while (zone.children.length > 5) zone.firstChild.remove();
+  while (zone.children.length > (PETIT_ECRAN.matches ? 2 : 5)) zone.firstChild.remove();
   setTimeout(() => { el.classList.add('sortie'); setTimeout(() => el.remove(), 400); }, type === 'alerte' ? 8000 : 4500);
 }
 
@@ -1075,7 +1147,8 @@ function modale(html, { fermable = true, large = false } = {}) {
   f.innerHTML = `<div class="wf-modale ${large ? 'large' : ''}">${fermable ? `<button class="wf-modale-x" data-act="fermer_modale">${ico('xmark')}</button>` : ''}${html}</div>`;
   f.hidden = false;
   f.dataset.fermable = fermable ? '1' : '0';
-  setTimeout(() => f.querySelector('input:not([type=hidden]):not([type=color])')?.focus(), 50);
+  // Au doigt, le clavier couvrirait la moitie de la fenetre : on attend qu'on touche le champ.
+  if (!TACTILE) setTimeout(() => f.querySelector('input:not([type=hidden]):not([type=color])')?.focus(), 50);
 }
 function fermerModale() { $('#wf-modale').hidden = true; $('#wf-modale').innerHTML = ''; modaleOk = null; }
 
@@ -1144,7 +1217,7 @@ function majObjectifs() {
       <small>${rang ? `Vous êtes <b>${rang}<sup>e</sup></b> sur ${total} au classement` : 'Classement en cours de calcul…'} · ${faits.size}/${OBJECTIFS.length} objectifs</small></div>
       ${ico(S.objReduit ? 'chevron-down' : 'chevron-up', 'wf-obj-fleche')}</div>
     <div class="wf-obj-corps">
-      ${suivant ? `<div class="wf-obj-actuel">${ico(suivant.ico)}<div><b>${esc(suivant.titre)}</b><p>${esc(suivant.aide)}</p></div></div>` : `<div class="wf-obj-actuel">${ico('bullseye')}<div><b>Missions du jour</b><p>${esc(conseils(S)[0]?.titre || 'Le pays est bien tenu.')}${conseils(S)[0] ? ' : ' + esc(conseils(S)[0].texte) : ''}</p></div></div>`}
+      ${suivant ? `<div class="wf-obj-actuel">${ico(suivant.ico)}<div><b>${esc(suivant.titre)}</b><p>${esc(geste(suivant.aide))}</p></div></div>` : `<div class="wf-obj-actuel">${ico('bullseye')}<div><b>Missions du jour</b><p>${esc(conseils(S)[0]?.titre || 'Le pays est bien tenu.')}${conseils(S)[0] ? ' : ' + esc(conseils(S)[0].texte) : ''}</p></div></div>`}
       <ol class="wf-obj-liste">${!suivant ? missionsCourtes(S) : OBJECTIFS.map(o => `<li class="${faits.has(o.id) ? 'fait' : o === suivant ? 'actuel' : ''}">${ico(faits.has(o.id) ? 'circle-check' : o.ico)}<span>${esc(o.titre)}</span></li>`).join('')}</ol>
       ${suivant ? `<button class="wf-lien" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button>` : `<button class="wf-lien" data-act="ouvrir" data-panneau="strategie">${ico('chess')} Ouvrir la stratégie</button>`}
     </div>`;
@@ -1176,7 +1249,9 @@ function rapportAbsence() {
     <div class="wf-boutons fin">${m.choix?.decision ? `<button class="wf-btn secondaire" data-act="decision_voir">${ico('scale-balanced')} Prendre une décision</button>` : ''}<button class="wf-btn" data-act="fermer_modale">Reprendre les commandes</button></div>`);
 }
 
-try { S.objReduit = !!localStorage.getItem('wf-obj-reduit'); } catch (x) {}
+// Sur telephone, les objectifs sont replies au depart : la carte d'abord.
+S.objReduit = PETIT_ECRAN.matches;
+try { const o = localStorage.getItem('wf-obj-reduit'); if (o != null) S.objReduit = !!o; } catch (x) {}
 
 // ══════════════════════════════════════════════════════════════════
 // Tutoriel : visite guidee de l'interface, etape par etape
@@ -1242,6 +1317,7 @@ function afficherTuto() {
   const e = TUTO[tutoEtape];
   if (!e) return finTuto();
   const cible = e.cible ? document.querySelector(e.cible) : null;
+  if (PETIT_ECRAN.matches && cible?.closest('.wf-side')) cible.scrollIntoView({ block: 'nearest', inline: 'center' });
   const visible = cible && !cible.hidden && cible.offsetParent !== null;
   const r = visible ? cible.getBoundingClientRect() : null;
   const der = tutoEtape === TUTO.length - 1;
@@ -1249,7 +1325,7 @@ function afficherTuto() {
   z.innerHTML = `${r && !e.centre ? `<div class="wf-tuto-trou" style="left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px"></div>` : '<div class="wf-tuto-voile"></div>'}
     <div class="wf-tuto-bulle" role="dialog" aria-live="polite">
       <div class="wf-tuto-tete">${ico(e.ico)}<b>${e.titre()}</b><span>${tutoEtape + 1}/${TUTO.length}</span></div>
-      <p>${e.texte()}</p>${e.liste ? e.liste() : ''}
+      <p>${geste(e.texte())}</p>${e.liste ? e.liste() : ''}
       <div class="wf-tuto-boutons">
         <button class="wf-lien" data-act="tuto_fin">Passer</button>
         <span>${tutoEtape > 0 ? `<button class="wf-btn petit secondaire" data-act="tuto_precedent">Précédent</button>` : ''}
@@ -1266,7 +1342,7 @@ function afficherTuto() {
     if (r.right + 16 + bw < W) { x = r.right + 16; y = r.top; }
     else if (r.bottom + 16 + bh < H) { x = r.left; y = r.bottom + 16; }
     else if (r.top - 16 - bh > 0) { x = r.left; y = r.top - 16 - bh; }
-    else { x = r.left - 16 - bw; y = r.top; }
+    else { x = r.left - 16 - bw > 0 ? r.left - 16 - bw : W - bw - 12; y = r.top; }
   }
   b.style.left = Math.max(12, Math.min(W - bw - 12, x)) + 'px';
   b.style.top = Math.max(12, Math.min(H - bh - 12, y)) + 'px';
@@ -1870,3 +1946,5 @@ if (corps.dataset.mode === 'dev') {
 
 initRadial();
 connecter();
+// Ligne d'aide de la barre de troupes : ecrite dans la page, pour la souris.
+{ const a = $('#wf-troupes > small'); if (a) a.textContent = geste(a.textContent); }

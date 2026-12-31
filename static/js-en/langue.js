@@ -112,3 +112,32 @@ export function choisirLangue(l) {
   document.cookie = `wf_langue=${l}; Path=/; SameSite=Lax; Max-Age=31536000`;
   location.reload();
 }
+
+// ── Telephone et tablette : les gestes de la souris deviennent ceux du doigt ──
+/** Ecran tactile sans souris : ni survol, ni clic droit. */
+export const TACTILE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const GESTES = {
+  fr: [
+    [/<b>molette<\/b> pour zoomer, <b>clic droit \+ glisser<\/b> pour pivoter/g, '<b>pincez</b> pour zoomer, <b>tournez deux doigts</b> pour pivoter'],
+    [/Passez la souris dessus pour/g, 'Touchez une ressource pour'],
+    [/Faites un (<b>)?clic droit(<\/b>)? sur/g, '$1Restez appuyé$2 sur'], [/<b>Clic droit sur/g, '<b>Restez appuyé sur'],
+    [/Clic droit/g, 'Appui long'], [/clic droit/g, 'appui long'],
+    [/Faites un (<b>)?clic gauche(<\/b>)? sur/g, '$1Touchez$2'],
+    [/Clic gauche(<\/b>)? sur/g, 'Touchez$1'], [/clic gauche(<\/b>)? sur/g, 'touchez$1'], [/clic gauche dessus/g, 'touchez-la'],
+    [/Clic gauche/g, 'Appui court'], [/clic gauche/g, 'appui court'],
+    [/Cliquez sur/g, 'Touchez'], [/cliquez sur/g, 'touchez'], [/Cliquez dessus/g, 'Touchez-la'], [/cliquez pour/g, 'touchez pour'], [/\(clic sur/g, '(touchez'],
+    [/ \(Échap\)/g, ''],
+  ],
+  en: [
+    [/use the <b>wheel<\/b> to zoom/g, '<b>pinch</b> to zoom'], [/<b>right-click \+ drag<\/b>/g, '<b>twist two fingers</b>'],
+    [/Hover over it/g, 'Tap a resource'],
+    [/Right-click/g, 'Long-press'], [/right-click/g, 'long-press'], [/Left-click/g, 'Tap'], [/left-click/g, 'tap'],
+    [/\bClick\b/g, 'Tap'], [/\bclick\b/g, 'tap'], [/ \(Esc\)/g, ''],
+  ],
+};
+/** Texte d'aide avec les gestes de l'appareil (inchange avec une souris). */
+export function geste(t) {
+  if (!TACTILE || !t) return t;
+  for (const [de, a] of GESTES[LANGUE]) t = t.replace(de, a);
+  return t;
+}
