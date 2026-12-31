@@ -1319,3 +1319,86 @@ body.wf-jeu { overscroll-behavior: none; touch-action: pan-x pan-y; }
 .wf-styles .wf-btn .ico { margin-top: 2px; flex: none; }
 .wf-pol .wf-avert { margin: 0; }
 .wf-ligne select.wf-qte { text-align: left; }
+
+/* ── Le Front (journal du monde) ───────────────────────────────── */
+.wf-gazette { --papier: #fbf8f1; --encre: #211d17; --trait: #cfc6b4; --encre-2: #655c4d; background: var(--papier); color: var(--encre); border: 1px solid var(--trait); border-radius: 6px; padding: 16px 18px; container-type: inline-size; }
+[data-theme="dark"] .wf-gazette { --papier: #1b1915; --encre: #ece5d8; --trait: #423c31; --encre-2: #a99f8d; }
+.wf-gazette header { text-align: center; border-bottom: 3px double var(--encre); padding-bottom: 8px; }
+.wf-gazette header > div { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--encre-2); border-bottom: 1px solid var(--trait); padding-bottom: 5px; }
+.wf-gazette h2 { font: 900 clamp(38px, 13cqi, 60px)/1.05 Georgia, 'Times New Roman', serif; letter-spacing: -.02em; margin: 6px 0 2px; }
+.wf-gazette header p { margin: 0; font: italic 12.5px Georgia, serif; color: var(--encre-2); }
+.wf-gz-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); border-bottom: 1px solid var(--trait); padding: 8px 0; text-align: center; }
+.wf-gz-chiffres div + div { border-left: 1px solid var(--trait); }
+.wf-gz-chiffres b { display: block; font: 700 19px Georgia, serif; }
+.wf-gz-chiffres span { font-size: 11px; color: var(--encre-2); display: block; line-height: 1.25; padding: 0 4px; }
+.wf-gazette article { padding: 12px 0; }
+.wf-gazette h3 { font: 700 17px/1.2 Georgia, 'Times New Roman', serif; margin: 3px 0 6px; text-wrap: balance; }
+.wf-gazette article p { font: 14px/1.5 Georgia, 'Times New Roman', serif; margin: 0 0 6px; }
+.wf-gazette .wf-gz-chapeau { font-weight: 700; }
+.wf-gazette .une h3 { font-size: clamp(23px, 7.5cqi, 32px); line-height: 1.08; }
+.wf-gz-rubrique { display: inline-flex; align-items: center; gap: 5px; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 700; color: #b3341f; }
+[data-theme="dark"] .wf-gz-rubrique { color: #ec7e68; }
+.wf-gz-rubrique .ico { width: 12px; height: 12px; }
+.wf-gz-image { height: 112px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; color: var(--papier); background: radial-gradient(circle, rgba(255,255,255,.16) 1px, transparent 1.6px) 0 0 / 6px 6px, linear-gradient(160deg, #57503f, #29251d); }
+[data-theme="dark"] .wf-gz-image { color: #ece5d8; }
+.wf-gz-image .ico { width: 58px; height: 58px; }
+.wf-gz-image.guerre, .wf-gz-image.nucleaire { background: radial-gradient(circle, rgba(255,255,255,.16) 1px, transparent 1.6px) 0 0 / 6px 6px, linear-gradient(160deg, #8f3322, #2c1611); }
+.wf-gz-image.paix, .wf-gz-image.record, .wf-gz-image.territoire { background: radial-gradient(circle, rgba(255,255,255,.16) 1px, transparent 1.6px) 0 0 / 6px 6px, linear-gradient(160deg, #47694a, #1b2a1d); }
+.wf-gz-colonnes { border-top: 1px solid var(--trait); }
+.wf-gz-colonnes article + article { border-top: 1px solid var(--trait); }
+@container (min-width: 520px) {
+  .wf-gz-colonnes { columns: 2; column-gap: 26px; column-rule: 1px solid var(--trait); }
+  .wf-gz-colonnes article { break-inside: avoid; }
+}
+.wf-gz-breves { border-top: 3px double var(--encre); padding-top: 9px; }
+.wf-gz-breves ul { margin: 0; padding-left: 17px; font: 13.5px/1.45 Georgia, serif; }
+.wf-gz-breves li { margin-bottom: 5px; }
+.wf-gazette footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--trait); padding-top: 11px; margin-top: 10px; }
+.wf-gazette > .wf-aide { color: var(--encre-2); margin: 10px 0 0; }
+
+/* ── Fiches publiques et courbes ───────────────────────────────── */
+:root { --serie-1: #2a78d6; --serie-2: #eb6834; }
+[data-theme="dark"] { --serie-1: #338ced; --serie-2: #e76624; }
+.wf-graph[data-courbes] { cursor: crosshair; touch-action: pan-y; }
+.wf-graph-bout { stroke: var(--surface); stroke-width: 2; }
+.wf-graph-bulle { position: fixed; z-index: 9000; pointer-events: none; background: var(--surface); border: 1px solid var(--panel-border); border-radius: 9px; box-shadow: 0 6px 22px rgba(0,0,0,.18); padding: 7px 10px; font-size: 12.5px; color: var(--text-dim); }
+.wf-graph-bulle small { display: block; font-size: 11px; margin-bottom: 2px; }
+.wf-graph-bulle div { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wf-graph-bulle i { width: 12px; height: 2px; border-radius: 1px; }
+.wf-graph-bulle b { color: var(--text); font-variant-numeric: tabular-nums; }
+.wf-graph-trait { position: fixed; z-index: 8999; pointer-events: none; width: 1px; background: var(--text-dim); }
+.wf-graph-bulle[hidden], .wf-graph-trait[hidden] { display: none; }
+.wf-graph-table { font-size: 12.5px; margin: 8px 0; }
+.wf-graph-table summary { cursor: pointer; color: var(--text-dim); }
+.wf-fiche { display: flex; flex-direction: column; gap: 10px; }
+.wf-fiche-tete { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 12px; background: var(--bg); border-bottom: 4px solid var(--pc); }
+.wf-fiche-tete h2 { margin: 0; font-size: 22px; line-height: 1.15; }
+.wf-fiche-tete p { margin: 3px 0 0; font-size: 13px; color: var(--text-dim); }
+.wf-fiche-tete .wf-fiche-devise { font-style: italic; }
+.wf-fiche-titre { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 15px; }
+.wf-fiche-titre small { color: var(--text-dim); font-weight: 600; }
+.wf-fiche-med { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.wf-fiche-med > div { display: flex; gap: 9px; align-items: flex-start; padding: 9px 10px; border-radius: 9px; background: var(--bg); }
+.wf-fiche-med .ico { width: 20px; height: 20px; color: #d99a1c; flex: none; }
+.wf-fiche-med small { display: block; color: var(--text-dim); font-size: 11.5px; line-height: 1.35; }
+.wf-lien-pays { display: inline-flex; align-items: center; gap: 7px; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.wf-lien-pays:hover { color: var(--accent); text-decoration: underline; }
+.wf-page-pays { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.wf-page-appel { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.wf-page-appel p { margin: 0; flex: 1 1 260px; }
+
+/* ── Invitation et sons ────────────────────────────────────────── */
+.wf-ami { display: flex; align-items: flex-start; gap: 11px; background: var(--alt); border: 1px solid var(--accent); border-radius: 11px; padding: 11px 13px; margin-bottom: 12px; font-size: 14px; line-height: 1.45; }
+.wf-ami[hidden] { display: none; }
+.wf-ami > .ico { width: 20px; height: 20px; color: var(--accent); flex: none; margin-top: 1px; }
+.wf-son { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; background: none; border-radius: 9px; cursor: pointer; color: #fff; }
+[data-theme="light"] .wf-son { color: var(--text-dim); }
+.wf-son:hover { background: rgba(127,127,127,.18); }
+.wf-sons { display: flex; flex-direction: column; gap: 4px; }
+.wf-sons[inert] { opacity: .45; }
+.wf-sons > .wf-btn { align-self: flex-start; }
+.wf-page-pays .wf-graph { max-width: 620px; }
+.wf-page-pays .wf-graph text { font-size: 8px; }
+@media (max-width: 760px) { .wf-fiche .wf-stats { grid-template-columns: 1fr 1fr; } }
+.wf-graph:focus { outline: none; }
+.wf-graph:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }

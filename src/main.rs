@@ -12,6 +12,7 @@
 // ══════════════════════════════════════════════════════════════════
 
 mod admin;
+mod alertes;
 mod armee;
 mod bataille;
 mod defs;
@@ -23,7 +24,9 @@ mod equilibre;
 mod missiles;
 mod fabrication;
 mod front;
+mod gazette;
 mod generaux;
+mod invitations;
 mod jeu;
 mod marine;
 mod monde;
@@ -39,7 +42,7 @@ mod vue;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        ConnectInfo, Query, State,
+        ConnectInfo, Path as AxPath, Query, State,
     },
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
@@ -204,6 +207,10 @@ struct App {
     admin: admin::Admin,
     /// Anti-abus : dernière création de session invité par IP (timestamp).
     invites: Mutex<HashMap<String, i64>>,
+    /// Alertes « on vous attaque », jeu ferme.
+    alertes: alertes::Alertes,
+    /// Derniere vue publique du monde (fiches des pays, sans recalcul).
+    publics: Mutex<Value>,
 }
 
 type Partage = Arc<App>;
@@ -381,6 +388,8 @@ async fn main() {
         regles,
         admin: admin::Admin::charger(racine.join("data")),
         invites: Mutex::new(HashMap::new()),
+        alertes: alertes::Alertes::charger(racine.join("data").join("push.json"), &cfg.url_publique),
+        publics: Mutex::new(Value::Null),
     });
     if cfg.admin_cle_publique.trim().is_empty() {
         println!("[admin] pas de admin_cle_publique (fichier .pem) : utilisez le code de recuperation ou une cle d'acces.");
@@ -439,6 +448,14 @@ async fn main() {
         .route("/deconnexion", get(deconnexion))
         .route("/api/statut", get(api_statut))
         .route("/api/permissions", get(api_permissions))
+        .route("/api/gazette", get(api_gazette))
+        .route("/api/pays/{id}", get(api_pays))
+        .route("/api/ami/{code}", get(api_ami))
+        .route("/api/push", get(push_cle).post(push_abonner))
+        .route("/api/push/essai", post(push_essai))
+        .route("/api/push/retirer", post(push_retirer))
+        .route("/pays/{id}", get(page_pays))
+        .route("/sw.js", get(service_worker))
         .route("/admin/maj", get(admin_maj_etat).post(admin_maj_lancer))
         .route("/api/admin", get(api_admin_aide))
         .route("/api/admin/{action}", post(api_admin))
@@ -562,6 +579,51 @@ fn boucle(app: &Partage, dt: f64, avec_publics: bool) {
         }
     }
     m.effets.clear();
+    let signaler = std::mem::take(&mut m.a_signaler);
+    if !signaler.is_empty() {
+        prevenir(app, &m, signaler);
+    }
+    drop(m);
+    *app.publics.lock().unwrap() = publics;
+}
+
+/// Previent les joueurs attaques qui n'ont pas le jeu ouvert.
+fn prevenir(app: &Partage, m: &monde::Monde, liste: Vec<(u32, String, Option<usize>)>) {
+    let maint = chrono::Utc::now().timestamp();
+    for (pid, texte, case) in liste {
+        let Some(p) = m.pays.get(&pid).filter(|p| !p.elimine) else { continue };
+        let joueur = p.user_id;
+        if app.clients.lock().unwrap().values().any(|c| c.user_id == joueur) || !app.alertes.a_prevenir(joueur, maint) {
+            continue;
+        }
+        // Noms des pays cites : l'appareil les traduit avec leur code.
+        let noms: Vec<Value> = m
+            .pays
+            .values()
+            .filter(|x| x.pays_reel > 0 && (x.id == pid || texte.contains(&x.nom)))
+            .filter_map(|x| Some(json!([x.nom, monde::pays_reels().get(x.pays_reel as usize - 1)?.code])))
+            .collect();
+        envoyer_alerte(app, joueur, p.nom.clone(), texte, case, noms, false);
+    }
+}
+
+/// Envoi en tache de fond, dans la langue choisie sur chaque appareil.
+fn envoyer_alerte(app: &Partage, joueur: i64, pays: String, texte: String, case: Option<usize>, noms: Vec<Value>, essai: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for a in app.alertes.appareils(joueur) {
+            let en = a.langue == "en";
+            let phrase = if en {
+                std::fs::read_to_string(app.racine.join("static/js-en/dico.js")).ok().and_then(|d| alertes::traduire(&d, &texte)).unwrap_or_else(|| "Open WFront to defend your country.".into())
+            } else {
+                texte.clone()
+            };
+            let msg = json!({ "langue": a.langue, "pays": pays, "texte": phrase, "case": case, "noms": noms, "essai": essai });
+            if let Err(e) = app.alertes.envoyer(&a, &msg) {
+                eprintln!("[alertes] envoi impossible : {}", e);
+            }
+        }
+    });
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1065,7 +1127,12 @@ async fn choisir_langue(State(app): State<Partage>, Query(q): Query<LangueParams
         "dev" => "/dev",
         _ => "/",
     };
-    let mut r = Redirect::to(&chemin(&app, page)).into_response();
+    // Page publique d'un joueur : on y reste.
+    let page = match q.vers.strip_prefix("pays/").and_then(|x| x.parse::<u32>().ok()) {
+        Some(id) => format!("/pays/{}", id),
+        None => page.to_string(),
+    };
+    let mut r = Redirect::to(&chemin(&app, &page)).into_response();
     r.headers_mut().append(header::SET_COOKIE, format!("wf_langue={}; Path=/; SameSite=Lax; Max-Age=31536000", l).parse().unwrap());
     r
 }
@@ -1490,6 +1557,87 @@ async fn admin_sortir(State(app): State<Partage>, headers: HeaderMap) -> Respons
 /// choix du fondateur (par role ou par compte) ; voir permission_vex.
 const PERM_ADMIN: &str = "wfront.admin";
 
+/// Le Front : les 30 dernieres editions (journal public).
+async fn api_gazette(State(app): State<Partage>) -> Json<Value> {
+    let m = app.monde.lock().unwrap();
+    Json(json!({ "editions": m.gazette.editions, "prochaine": (m.gazette.jour + 1) * 86_400 + gazette::PARUTION }))
+}
+
+/// Fiche publique d'un pays (aussi sans compte).
+async fn api_pays(State(app): State<Partage>, AxPath(id): AxPath<u32>) -> Response {
+    let publics = app.publics.lock().unwrap().clone();
+    let m = app.monde.lock().unwrap();
+    match gazette::profil(&m, &publics, id) {
+        Some(v) => Json(v).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "erreur": "Pays introuvable." }))).into_response(),
+    }
+}
+
+/// Page publique d'un joueur : /pays/12.
+async fn page_pays(State(app): State<Partage>, AxPath(_id): AxPath<u32>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    let id = authentifier(&app, &headers, addr).await;
+    gabarit(&app, &headers, "pays.html", id.as_ref())
+}
+
+/// Qui invite ? (lien /?ami=CODE)
+async fn api_ami(State(app): State<Partage>, AxPath(code): AxPath<String>) -> Response {
+    let m = app.monde.lock().unwrap();
+    match invitations::parrain(&m, &code).and_then(|p| m.pays.get(&p)) {
+        Some(p) => Json(json!({ "id": p.id, "nom": p.nom, "joueur": p.joueur, "capitale": p.capitale,
+            "bonus": [invitations::BONUS_CREDITS, invitations::BONUS_MINERAIS, invitations::BONUS_INFLUENCE] })).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "erreur": "Invitation introuvable." }))).into_response(),
+    }
+}
+
+// ── Alertes jeu ferme (Web Push) ──────────────────────────────────
+/// Servi a la racine du jeu : un service worker ne voit que son dossier.
+async fn service_worker(State(app): State<Partage>) -> Response {
+    match std::fs::read_to_string(app.racine.join("static/sw.js")) {
+        Ok(t) => ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], t).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn push_cle(State(app): State<Partage>) -> Json<Value> {
+    Json(json!({ "cle": app.alertes.cle_publique() }))
+}
+
+async fn push_abonner(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(a): Json<alertes::Abonnement>) -> Response {
+    let Some(id) = authentifier(&app, &headers, addr).await.filter(|_| origine_ok(&app, &headers)) else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "erreur": "Reconnectez-vous." }))).into_response();
+    };
+    match app.alertes.abonner(id.user_id, a) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "erreur": e }))).into_response(),
+    }
+}
+
+/// Envoie une notification d'essai aux appareils du joueur.
+async fn push_essai(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
+    let Some(id) = authentifier(&app, &headers, addr).await.filter(|_| origine_ok(&app, &headers)) else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "erreur": "Reconnectez-vous." }))).into_response();
+    };
+    if app.alertes.essai_permis(id.user_id, chrono::Utc::now().timestamp()) {
+        envoyer_alerte(&app, id.user_id, String::new(), "Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.".into(), None, vec![], true);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+struct RetraitPush {
+    endpoint: String,
+}
+
+async fn push_retirer(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(r): Json<RetraitPush>) -> Response {
+    let Some(id) = authentifier(&app, &headers, addr).await.filter(|_| origine_ok(&app, &headers)) else {
+        return (StatusCode::UNAUTHORIZED, Json(json!({ "erreur": "Reconnectez-vous." }))).into_response();
+    };
+    if app.alertes.appareils(id.user_id).iter().any(|a| a.endpoint == r.endpoint) {
+        app.alertes.desabonner(&r.endpoint);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
 async fn api_permissions() -> Json<Value> {
     Json(json!({
         "groupes": [{
@@ -1692,29 +1840,32 @@ async fn api_statut(State(app): State<Partage>) -> Json<Value> {
 // ══════════════════════════════════════════════════════════════════
 // WebSocket
 // ══════════════════════════════════════════════════════════════════
+/// Si le navigateur envoie un Origin, son hôte doit être celui du site.
+/// Compatible reverse-proxy : Host, X-Forwarded-Host ou l'URL publique.
+fn origine_ok(app: &App, headers: &HeaderMap) -> bool {
+    let Some(orig) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return true };
+    let hote_orig = orig.split("://").nth(1).unwrap_or("").trim_end_matches('/').to_ascii_lowercase();
+    let mut hotes_ok: Vec<String> = Vec::new();
+    for h in [header::HOST.as_str(), "x-forwarded-host"] {
+        if let Some(v) = headers.get(h).and_then(|v| v.to_str().ok()) {
+            hotes_ok.push(v.trim().trim_end_matches('/').to_ascii_lowercase());
+        }
+    }
+    if let Some(h) = app.cfg.url_publique.split("://").nth(1) {
+        if !h.is_empty() { hotes_ok.push(h.split('/').next().unwrap_or("").to_ascii_lowercase()); }
+    }
+    hote_orig.is_empty() || hotes_ok.is_empty() || hotes_ok.iter().any(|h| h == &hote_orig)
+}
+
 async fn ws(
     ws: WebSocketUpgrade,
     State(app): State<Partage>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    // Anti-CSWSH : si le navigateur envoie un Origin, son hôte doit correspondre
-    // à celui du site (bloque les connexions WebSocket depuis un autre site).
-    // Compatible reverse-proxy : on accepte Host, X-Forwarded-Host ou l'URL publique.
-    if let Some(orig) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        let hote_orig = orig.split("://").nth(1).unwrap_or("").trim_end_matches('/').to_ascii_lowercase();
-        let mut hotes_ok: Vec<String> = Vec::new();
-        for h in [header::HOST.as_str(), "x-forwarded-host"] {
-            if let Some(v) = headers.get(h).and_then(|v| v.to_str().ok()) {
-                hotes_ok.push(v.trim().trim_end_matches('/').to_ascii_lowercase());
-            }
-        }
-        if let Some(h) = app.cfg.url_publique.split("://").nth(1) {
-            if !h.is_empty() { hotes_ok.push(h.trim_end_matches('/').to_ascii_lowercase()); }
-        }
-        if !hote_orig.is_empty() && !hotes_ok.is_empty() && !hotes_ok.iter().any(|h| h == &hote_orig) {
-            return (StatusCode::FORBIDDEN, "Origine non autorisée").into_response();
-        }
+    // Anti-CSWSH : bloque les connexions WebSocket depuis un autre site.
+    if !origine_ok(&app, &headers) {
+        return (StatusCode::FORBIDDEN, "Origine non autorisée").into_response();
     }
     match authentifier(&app, &headers, addr).await {
         Some(id) => ws.on_upgrade(move |s| client(app, s, id)),

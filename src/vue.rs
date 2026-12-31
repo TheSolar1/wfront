@@ -511,6 +511,7 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
             o.insert("bilan".into(), json!(b));
             o.insert("scores".into(), jeu::scores(p, &b));
             o.insert("choix".into(), crate::strategie::vue(p, &b));
+            o.insert("invitations".into(), crate::invitations::vue(m, p.id));
             if let Some(s) = crate::vassaux::suzerain(m, p.id) {
                 o.insert("suzerain".into(), json!(s));
                 o.insert("rancon".into(), json!(crate::vassaux::rancon(&b)));
@@ -630,5 +631,6 @@ pub fn publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Value {
         "diplo": crate::diplomatie::vue(m),
         "semaine": crate::equilibre::vue(m, bl),
         "blocus": crate::marine::vue(m),
+        "gazette": m.gazette.numero,
     })
 }

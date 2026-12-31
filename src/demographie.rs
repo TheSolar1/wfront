@@ -565,7 +565,7 @@ pub fn evoluer(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64) {
     historique(m, bl);
 }
 
-/// Un point d'historique toutes les 2 heures (400 points : un mois).
+/// Un point d'historique toutes les 2 heures (400 points au plus).
 fn historique(m: &mut Monde, bl: &HashMap<u32, Bilan>) {
     let maint = chrono::Utc::now().timestamp();
     let ids: Vec<u32> = m.pays.values().filter(|p| !p.elimine).map(|p| p.id).collect();
@@ -581,12 +581,18 @@ fn historique(m: &mut Monde, bl: &HashMap<u32, Bilan>) {
         let point = vec![
             maint as f64, p.sync.round(), entre(p, AGE_ACTIF, AGE_RETRAITE).round(), (sold + form).round(), p.naissances.round(), p.deces.round(),
             arr(b.chomage * 100.0, 10.0), arr(b.tva * 100.0, 1.0), arr(b.recettes_tva, 10.0), p.res[CR].round(), arr(b.prod[CR] - b.conso[CR], 10.0),
+            crate::jeu::scores(p, &b)["global"].as_f64().unwrap_or(0.0).round(), b.cases as f64,
         ];
         let h = m.histos.entry(pid).or_default();
         h.push(point);
         if h.len() > 400 {
-            let trop = h.len() - 400;
-            h.drain(..trop);
+            // Le monde ne finit jamais : la moitie la plus ancienne est
+            // eclaircie (un point sur deux) au lieu d'etre oubliee.
+            let mut k = 0;
+            h.retain(|_| {
+                k += 1;
+                k > 200 || k % 2 == 1
+            });
         }
     }
     let vivants: HashSet<u32> = m.pays.keys().copied().collect();

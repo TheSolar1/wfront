@@ -57,8 +57,13 @@ mod tests {
         assert!(accident, "aucun accident en 60 mises en service a 25 %");
         assert!(m.cases[case].bat.is_none() && (m.cases[case].irradiee as f64) > m.temps);
         let depart = m.nuages[0].case;
-        for _ in 0..40 { jeu::tick(&mut m, 1.0); }
-        assert!(m.nuages.is_empty() || m.nuages[0].case != depart, "le nuage n'a pas bouge");
+        // Il derive au hasard : il peut repasser par son point de depart.
+        let mut bouge = false;
+        for _ in 0..40 {
+            jeu::tick(&mut m, 1.0);
+            bouge |= m.nuages.is_empty() || m.nuages[0].case != depart;
+        }
+        assert!(bouge, "le nuage n'a pas bouge");
     }
 
     /// Une poche neutre entierement encerclee revient a la nation qui
