@@ -181,13 +181,29 @@ export function accordsDe(S, id) {
 }
 export const embargoContre = (S, de, contre) => (S.diplo?.embargos || []).some(e => e.de === de && e.contre === contre);
 
+export const suzerainDe = (S, id) => (S.diplo?.vassaux || []).find(l => l.vassal === id)?.suzerain;
+export const vassauxDe = (S, id) => (S.diplo?.vassaux || []).filter(l => l.suzerain === id);
+/** Meme camp : meme bloc, suzerain et vassal, ou vassaux du meme suzerain. */
+export function allies(S, a, b) {
+  if (!a || !b) return false;
+  if (a.bloc != null && a.bloc === b.bloc) return true;
+  const sa = suzerainDe(S, a.id), sb = suzerainDe(S, b.id);
+  return sa === b.id || sb === a.id || (sa != null && sa === sb);
+}
+/** Puce « Vassal de … » ou « Suzerain de … ». */
+export function puceVassal(S, p) {
+  const s = suzerainDe(S, p.id), v = vassauxDe(S, p.id);
+  if (s != null) return `<span class="wf-puce">${ico('link')} Vassal de ${esc(S.pays.get(s)?.nom || '?')}</span>`;
+  return v.length ? `<span class="wf-puce accent">${ico('crown')} Suzerain de ${v.length} pays</span>` : '';
+}
+
 /** Ce que propose l'autre pays, vu par celui qui recoit. */
 export function texteProposition(x) {
   const n = fmt(x.montant || 0);
   if (x.genre === 'alliance') return 'vous propose une alliance';
   if (x.genre === 'pna') return 'vous propose un pacte de non-agression';
   if (x.genre === 'commerce') return 'vous propose un accord commercial';
-  return { paie: `vous propose la paix et vous verse ${n} crédits`, exige: `accepte la paix contre ${n} crédits`, rend: 'vous propose la paix et vous rend vos provinces', recupere: 'accepte la paix si vous lui rendez ses provinces' }[x.clause] || 'vous propose la paix';
+  return { paie: `vous propose la paix et vous verse ${n} crédits`, exige: `accepte la paix contre ${n} crédits`, rend: 'vous propose la paix et vous rend vos provinces', recupere: 'accepte la paix si vous lui rendez ses provinces', vassalise: 'accepte la paix si vous capitulez et devenez son vassal', soumet: 'capitule et propose de devenir votre vassal' }[x.clause] || 'vous propose la paix';
 }
 
 export function panneauDiplomatie(S) {
@@ -195,12 +211,13 @@ export function panneauDiplomatie(S) {
   if (!m) return vide('Fondez d\'abord votre nation.', 'flag');
   const guerres = [...S.pays.values()].filter(p => !p.elimine && S.relations[p.id]?.etat === 'guerre');
   const recues = S.propositions.filter(x => x.a === m.id);
-  const haut = onglets(S, 'ongletDiplo', [['nations', 'Nations', 'earth-europe', recues.length || ''], ['commerce', 'Commerce', 'handshake', accordsDe(S, m.id).length || ''], ['conseil', 'Conseil mondial', 'building-columns', S.diplo?.resolution ? '1' : ''], ['guerres', 'Guerres', 'burst', guerres.length || ''], ['projets', 'Grands projets', 'monument']]);
+  const haut = onglets(S, 'ongletDiplo', [['nations', 'Nations', 'earth-europe', recues.length || ''], ['commerce', 'Commerce', 'handshake', accordsDe(S, m.id).length || ''], ['conseil', 'Conseil mondial', 'building-columns', S.diplo?.resolution ? '1' : ''], ['guerres', 'Guerres', 'burst', guerres.length || ''], ['vassaux', 'Vassaux', 'crown', vassauxDe(S, m.id).length || ''], ['projets', 'Grands projets', 'monument']]);
   const o = S.ongletDiplo || 'nations';
   if (o === 'commerce') return haut + blocCommerce(S);
   if (o === 'conseil') return haut + blocConseil(S);
   if (o === 'guerres') return haut + blocGuerres(S, guerres);
   if (o === 'projets') return haut + blocProjets(S);
+  if (o === 'vassaux') return haut + blocVassaux(S);
   return haut + listeNations(S);
 }
 
@@ -222,7 +239,7 @@ function blocCommerce(S) {
     const n = accordsDe(S, p.id).length;
     return `<div class="wf-ligne conseil">${drapeau(p, 30)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(p.nom)}</div><div class="wf-ligne-sous">${guerre ? 'En guerre avec vous' : emb ? 'Sous votre embargo' : subi ? 'Vous impose un embargo' : `${n} accord${n > 1 ? 's' : ''} commercia${n > 1 ? 'ux' : 'l'}`}</div></div>
       ${!guerre && !emb && !subi ? `<button class="wf-btn petit" data-act="proposer" data-pays="${p.id}" data-genre="commerce" ${envoye(p.id) || miens.length >= max ? 'disabled' : ''}>${envoye(p.id) ? 'Proposé' : 'Proposer'}</button>` : ''}
-      ${m.bloc != null && m.bloc === p.bloc ? '' : `<button class="wf-btn petit ${emb ? '' : 'danger'}" data-act="embargo" data-pays="${p.id}">${emb ? 'Lever l\'embargo' : 'Embargo'}</button>`}</div>`;
+      ${allies(S, m, p) ? '' : `<button class="wf-btn petit ${emb ? '' : 'danger'}" data-act="embargo" data-pays="${p.id}">${emb ? 'Lever l\'embargo' : 'Embargo'}</button>`}</div>`;
   }).join('') || vide('Aucune autre nation pour commercer.', 'earth-europe')}</div>
   <p class="wf-note">${ico('ban')} Embargo : 25 d'influence. Le pays visé perd 4 % de ses crédits (20 % au plus si plusieurs s'y mettent), vous 1 %.${imposes.length ? ` Vous en imposez ${imposes.length}.` : ''}</p>`;
 }
@@ -272,6 +289,26 @@ function blocGuerres(S, guerres) {
   }).join('') || vide('Vous n\'êtes en guerre avec personne.', 'dove')}</div>`;
 }
 
+function blocVassaux(S) {
+  const m = S.moi, s = suzerainDe(S, m.id), v = vassauxDe(S, m.id);
+  const lien = l => { const p = S.pays.get(l.vassal), par = S.pays.get(l.suzerain); return `<div class="wf-ligne">${drapeau(p, 30)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(p?.nom)}</div><div class="wf-ligne-sous">Vassal de ${esc(par?.nom || '?')}</div></div></div>`; };
+  const mien = (S.diplo?.vassaux || []).find(l => l.vassal === m.id);
+  const attente = mien ? mien.depuis + 86400 - maintenant() : 0;
+  const autres = (S.diplo?.vassaux || []).filter(l => l.vassal !== m.id && l.suzerain !== m.id);
+  const moi = s == null ? '' : `${titre('Votre suzerain', 'link')}
+    <div class="wf-pol"><div class="wf-pol-tete">${drapeau(S.pays.get(s), 30)}<b>${esc(S.pays.get(s)?.nom || '?')}</b></div>
+      <p>Vous lui versez ${fmt(-(m.bilan.tribut || 0), 1)} crédits par minute. Il vous défend et vous le suivez dans ses guerres.</p>
+      <div class="wf-boutons"><button class="wf-btn petit" data-act="vassal_racheter" ${m.res[0] < m.rancon ? 'disabled' : ''}>${ico('coins')} Racheter ma liberté : ${fmt(m.rancon || 0)} crédits</button>
+      <button class="wf-btn petit danger" data-act="vassal_revolte" ${attente > 0 ? 'disabled' : ''}>${ico('burst')} Proclamer l'indépendance</button></div>
+      ${attente > 0 ? `<div class="wf-ligne-sous">Révolte possible dans ${duree(Math.ceil(attente / 60) * 60)}.</div>` : ''}</div>`;
+  return `<p class="wf-note">Une guerre peut finir par une <b>capitulation</b>, toujours choisie par le perdant. Le vassal garde son pays, verse 10 % de ses crédits à son suzerain, le suit en guerre et est défendu par lui. Il ne déclare plus de guerre. Il redevient libre en payant une rançon, ou en se révoltant : la guerre reprend.</p>
+  ${moi}
+  ${s != null ? '' : `${titre('Vos vassaux', 'crown', v.length ? `<small>${signe(m.bilan.tribut || 0)} crédits/min</small>` : '')}
+  <div class="wf-liste">${v.map(l => { const p = S.pays.get(l.vassal); return `<div class="wf-ligne">${drapeau(p, 30)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(p?.nom)}</div><div class="wf-ligne-sous">${p?.cases ?? 0} provinces</div></div>
+    <button class="wf-btn petit secondaire" data-act="vassal_liberer" data-pays="${l.vassal}">Libérer</button></div>`; }).join('') || vide('Aucun vassal. En guerre, proposez à l\'ennemi de capituler dans votre offre de paix.', 'crown')}</div>`}
+  ${autres.length ? titre('Ailleurs dans le monde', 'earth-europe') + `<div class="wf-liste">${autres.map(lien).join('')}</div>` : ''}`;
+}
+
 function blocProjets(S) {
   const m = S.moi, def = S.defs.conseil, d = S.diplo || {};
   const mien = (d.chantiers || []).find(c => c.pays === m.id);
@@ -303,6 +340,7 @@ export function profilStrategique(S, p) {
   const med = (p.medailles || []).map(id => def.medailles.find(x => x.id === id)).filter(Boolean);
   const proj = Object.entries(S.diplo?.projets || {}).filter(([, q]) => q === p.id).map(([id]) => S.defs.conseil.projets.find(x => x.id === id)).filter(Boolean);
   const l = [...(amb ? [[amb.icone, 'Ambition : ' + amb.nom]] : []), ...pol.map(x => [x.icone, x.nom]), ...proj.map(x => [x.icone, x.nom])];
-  return `${l.length ? `<div class="wf-puces">${l.map(([i, t]) => `<span class="wf-puce">${ico(i)}${esc(t)}</span>`).join('')}</div>` : ''}
+  const vassal = puceVassal(S, p);
+  return `${vassal ? `<div class="wf-puces">${vassal}</div>` : ''}${l.length ? `<div class="wf-puces">${l.map(([i, t]) => `<span class="wf-puce">${ico(i)}${esc(t)}</span>`).join('')}</div>` : ''}
     ${med.length ? `<div class="wf-med-rang">${med.map(x => `<span title="${esc(x.nom)} : ${esc(x.desc)}">${ico(x.icone)}</span>`).join('')}</div>` : ''}`;
 }

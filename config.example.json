@@ -13,7 +13,7 @@
   "carte_hauteur": 80,
   "graine": 0,
   "vitesse": 1.0,
-  "protection_heures": 2,
+  "protection_jours": 7,
   "sauvegarde": "data/monde.json",
   "intervalle_sauvegarde_s": 30,
   "_aide_admin": "Cle publique de la cle d'administration (32 octets en base64). Seul le detenteur de la cle privee voit et utilise l'administration, via la page /admin. Vide = administration desactivee.",

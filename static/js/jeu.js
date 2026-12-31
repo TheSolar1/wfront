@@ -8,7 +8,7 @@ import { Carte } from './carte.js';
 import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
 import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue, TACTILE, geste } from './langue.js';
-import { conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
+import { suzerainDe, conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
 const corps = document.body;
@@ -156,6 +156,7 @@ function recevoirEtat(e) {
     S.blocs = new Map(e.publics.blocs.map(b => [b.id, b]));
     S.classement = e.publics.classement;
     S.diplo = e.publics.diplo || {};
+    S.semaine = e.publics.semaine || {};
     S.carte.majPublics(e.publics);
   }
   const avant = S.moi;
@@ -1717,8 +1718,10 @@ const ACTIONS = {
   guerre: d => {
     const p = S.pays.get(+d.pays);
     const bloc = p?.bloc != null ? S.blocs.get(p.bloc) : null;
+    const suz = S.pays.get(suzerainDe(S, p?.id)), moi = S.pays.get(S.moi?.id);
+    const geant = p && moi && moi.score >= 3 * Math.max(1, p.score);
     confirmer(`${ico('burst')} Déclarer la guerre à ${esc(p?.nom)} ?`,
-      `Coût : 10 d'influence. Votre propre protection de nouveau venu prend fin.${bloc ? `<br><b>${esc(p.nom)} appartient au bloc ${esc(bloc.nom)} : ses ${bloc.membres.length - 1} alliés entreront aussi en guerre contre vous.</b>` : ''}`,
+      `Coût : 10 d'influence. Votre propre protection de nouveau venu prend fin.${bloc ? `<br><b>${esc(p.nom)} appartient au bloc ${esc(bloc.nom)} : ses ${bloc.membres.length - 1} alliés entreront aussi en guerre contre vous.</b>` : ''}${suz ? `<br><b>${esc(p.nom)} est vassal de ${esc(suz.nom)}, qui entrera en guerre contre vous.</b>` : ''}${geant ? `<br><b>Ce pays est bien plus petit que le vôtre : le monde vous condamnera (−40 d'influence, −12 points d'opinion pendant deux jours).</b>` : ''}`,
       'Déclarer la guerre', () => agir('guerre', { pays: +d.pays }), true);
   },
   onglet_strat: d => { S[d.cle] = d.onglet; majPanneau(true); $('#wf-panneau-corps').scrollTop = 0; },
@@ -1738,8 +1741,12 @@ const ACTIONS = {
   voter: d => agir('voter', { pour: d.pour === '1' }),
   projet: d => agir('projet', { id: d.id, part: +d.part }),
   projet_abandonner: d => confirmer('Abandonner ce grand projet ?', 'Vous récupérez 70 % de ce que vous y avez mis.', 'Abandonner', () => agir('projet_abandonner', { id: d.id }), true),
+  vassal_liberer: d => confirmer('Libérer ce vassal ?', 'Il ne vous versera plus de tribut et ne vous suivra plus en guerre.', 'Libérer', () => agir('vassal_liberer', { pays: +d.pays })),
+  vassal_racheter: () => confirmer('Racheter votre liberté ?', `La rançon est versée à votre suzerain : ${fmt(S.moi?.rancon || 0)} crédits. Une trêve de 24 h commence.`, 'Payer la rançon', () => agir('vassal_racheter')),
+  vassal_revolte: () => confirmer('Proclamer votre indépendance ?', 'Vous redevenez libre tout de suite, et la guerre contre votre suzerain reprend.', 'Se révolter', () => agir('vassal_revolte'), true),
   paix_form: d => {
     const p = S.pays.get(+d.pays);
+    const libre = suzerainDe(S, S.moi?.id) == null && suzerainDe(S, p?.id) == null;
     modaleOk = () => agir('proposer', { pays: +d.pays, genre: 'paix', clause: val('paix-clause'), montant: +val('paix-montant') || 0 });
     modale(`<div class="wf-modale-tete">${ico('dove')}<h2>Paix avec ${esc(p?.nom)}</h2></div><p>L'offre est envoyée, l'autre pays accepte ou refuse. La paix est suivie d'une trêve de 24 heures.</p>
       <div class="wf-form"><label>Conditions<select id="paix-clause">
@@ -1747,7 +1754,9 @@ const ACTIONS = {
         <option value="exige">Il me verse des réparations</option>
         <option value="paie">Je lui verse des réparations</option>
         <option value="recupere">Il me rend mes provinces d'origine</option>
-        <option value="rend">Je lui rends ses provinces d'origine</option></select></label>
+        <option value="rend">Je lui rends ses provinces d'origine</option>
+        ${libre ? `<option value="vassalise">Il capitule et devient mon vassal (10 % de ses crédits)</option>
+        <option value="soumet">Je capitule et deviens son vassal</option>` : ''}</select></label>
         <label>Montant des réparations <small>(crédits, si vous en demandez ou en offrez)</small><input type="number" id="paix-montant" min="0" step="100" value="10000"></label></div>
       <div class="wf-boutons fin"><button class="wf-btn secondaire" data-act="fermer_modale">Annuler</button><button class="wf-btn" data-act="modale_ok">${ico('paper-plane')} Envoyer l'offre</button></div>`);
   },

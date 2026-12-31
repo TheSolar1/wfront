@@ -19,6 +19,7 @@ mod essais;
 mod demographie;
 mod diplomatie;
 mod entrainement;
+mod equilibre;
 mod missiles;
 mod fabrication;
 mod front;
@@ -28,6 +29,7 @@ mod opinion;
 mod passkey;
 mod reseau;
 mod strategie;
+mod vassaux;
 mod vue;
 
 use axum::{
@@ -113,7 +115,8 @@ struct Config {
     graine: u64,
     /// Multiplicateur de vitesse du jeu (1 = normal).
     vitesse: f64,
-    protection_heures: f64,
+    /// Duree pendant laquelle un nouveau pays ne peut pas etre attaque.
+    protection_jours: f64,
     sauvegarde: String,
     intervalle_sauvegarde_s: u64,
 }
@@ -154,7 +157,7 @@ impl Default for Config {
             carte_hauteur: 240,
             graine: 0,
             vitesse: 1.0,
-            protection_heures: 2.0,
+            protection_jours: 7.0,
             sauvegarde: "data/monde.json".into(),
             intervalle_sauvegarde_s: 30,
         }
@@ -358,7 +361,7 @@ async fn main() {
     }
     let monde = charger_monde(&cfg, &racine);
     let regles = jeu::Regles {
-        protection_s: (cfg.protection_heures * 3600.0) as i64,
+        protection_s: (cfg.protection_jours * 86_400.0) as i64,
         vitesse: cfg.vitesse.clamp(0.1, 100.0),
         monde_reel: cfg.carte != "aleatoire",
         largeur_monde: cfg.largeur_monde.clamp(60, 3000),

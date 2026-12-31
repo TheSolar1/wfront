@@ -627,6 +627,11 @@ const TAUX_NEUTRE: f64 = 1.0 / (20_000.0 * 86_400.0);
 /// Revoltes populaires (opinion a 0) : par case et par seconde.
 const TAUX_POPULAIRE: f64 = 1.0 / (4000.0 * 86_400.0);
 
+/// Un pays tout neuf ne connait pas de revolte le premier jour.
+fn recent(p: &Pays, maint: i64) -> bool {
+    p.protection > maint && maint - p.cree < 86_400
+}
+
 /// Suivi des cases d'une autre religion (toutes les minutes) et combats
 /// du maintien de l'ordre (a chaque tick).
 pub fn religions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
@@ -672,7 +677,7 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
         if p.religion == 0 || c.rel == 0 || c.rel == p.religion || origine(m, pid, i) {
             m.occupations.remove(&i);
             // Revolte populaire : l'opinion est au plus bas.
-            if p.opinion < crate::opinion::SEUIL_REVOLTE && !c.revolte && p.protection <= maint && !deja.contains(&pid) && c.hab > 0.0 {
+            if p.opinion < crate::opinion::SEUIL_REVOLTE && !c.revolte && !recent(p, maint) && !deja.contains(&pid) && c.hab > 0.0 {
                 let ordre = (1.0 - 0.15 * police.get(&pid).copied().unwrap_or(0.0)).max(0.1);
                 let surface = 1.0 / (m.echelle() * m.echelle());
                 let rage = (crate::opinion::SEUIL_REVOLTE - p.opinion) / crate::opinion::SEUIL_REVOLTE;
@@ -698,7 +703,7 @@ fn occupations(m: &mut Monde, pas: f64, rng: &mut impl Rng) {
             conversions.push((i, p.religion));
             continue;
         }
-        if c.revolte || tenue < 12 * 3600 || p.protection > maint || deja.contains(&pid) {
+        if c.revolte || tenue < 12 * 3600 || recent(p, maint) || deja.contains(&pid) {
             continue;
         }
         // Chaque niveau de commissariat : -15 % de risque (jusqu'a -90 %).
