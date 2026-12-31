@@ -186,6 +186,10 @@ src/
   vassaux.rs     surrender, tribute, ransom, revolt, who follows whom to war
   equilibre.rs   newcomer protection, giants' penalty, weekly ranking
   diplomatie.rs  trade, embargoes, World Council, great projects, peace terms
+  routes.rs      roads and railways that build themselves, production bonus, cuts
+  marine.rs      naval blockades and sea battles
+  generaux.rs    generals: styles, experience, wounds
+  satellites.rs  observation, guidance and early warning satellites
   front.rs   OpenFront-style troops and offensives (right-click)
   fabrication.rs  ores, 118 elements, refinery, 105 factory recipes
   admin.rs   admin key (Ed25519 signed challenge)
@@ -197,9 +201,11 @@ static/
   css/wfront.css   game styles (theme.css tokens only)
   js/jeu.js            client: connection, interface, orders
   js/carte.js          Three.js 3D rendering
-  js/modeles.js        detailed 3D models of the 32 buildings (windows, roofs, tanks, vehicles…)
+  js/modeles.js        detailed 3D models of the 33 buildings (windows, roofs, tanks, vehicles…)
   js/panneaux.js       panels (country, construction, armies, research…)
   js/strategie.js      strategy and diplomacy panels
+  js/logistique.js     roads, railways, trains and fleets on the map
+  js/commandement.js   generals, satellites, blockades
   js/langue.js         server texts in the language of the page
   js-en/, en/          English version, generated (do not edit by hand)
   img/solid/           VEX icons

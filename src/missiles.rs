@@ -132,7 +132,7 @@ pub fn depart(m: &Monde, pid: u32, id: &str, cible: usize) -> Result<(usize, f64
     let md = def(id).ok_or("Missile inconnu.")?;
     let p = m.pays.get(&pid).ok_or("Pays introuvable.")?;
     let e = m.echelle();
-    let portee = ud.portee * e;
+    let portee = ud.portee * e * if crate::satellites::a(m, pid, "guidage") { 1.25 } else { 1.0 };
     let mut best: Option<(usize, f64, &'static str)> = None;
     let garder = |c: usize, d: f64, l: &'static str, max: f64, best: &mut Option<(usize, f64, &'static str)>| {
         if d <= max && best.map(|b| d < b.1).unwrap_or(true) {
@@ -266,9 +266,13 @@ fn couvre(m: &Monde, d: u32, iid: &str, cible: usize) -> bool {
 
 /// Tirs d'interception du defenseur (deux tirs au plus : tirer, observer,
 /// tirer). Rend le nom de l'intercepteur qui a abattu le missile.
-pub fn intercepter(m: &mut Monde, d: u32, missile: &str, cible: usize, rng: &mut impl Rng) -> Option<&'static str> {
+pub fn intercepter(m: &mut Monde, pid: u32, d: u32, missile: &str, cible: usize, rng: &mut impl Rng) -> Option<&'static str> {
     let classe = def(missile).map(|x| x.classe).unwrap_or("croisiere");
-    for _ in 0..2 {
+    // Satellites : un tir de plus pour qui est prevenu, un missile guide
+    // depuis l'espace est plus dur a abattre.
+    let essais = if crate::satellites::a(m, d, "alerte") { 3 } else { 2 };
+    let precision = if crate::satellites::a(m, pid, "guidage") { 0.7 } else { 1.0 };
+    for _ in 0..essais {
         // Le meilleur intercepteur disponible qui couvre la cible.
         let choix = MISSILES
             .iter()
@@ -279,7 +283,7 @@ pub fn intercepter(m: &mut Monde, d: u32, missile: &str, cible: usize, rng: &mut
             .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
         let Some((iid, pk)) = choix else { return None };
         crate::armee::retirer(m.pays.get_mut(&d).unwrap(), iid, 1);
-        if rng.gen::<f64>() < pk {
+        if rng.gen::<f64>() < pk * precision {
             return unite(iid).map(|u| u.nom);
         }
     }

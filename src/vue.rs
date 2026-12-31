@@ -23,6 +23,8 @@ pub struct Suivi {
     pub histo: f64,
     /// Empreinte de la derniere vision envoyee.
     pub vision: u64,
+    /// Derniere version des routes envoyee.
+    pub routes: u64,
 }
 
 pub struct Visions {
@@ -56,8 +58,20 @@ pub fn visions(m: &Monde, bl: &HashMap<u32, Bilan>, pour: &std::collections::Has
     let bonus = |pid: u32| -> i64 {
         if m.pays.get(&pid).map(|p| p.a("dip_renseignement")).unwrap_or(false) { 1 } else { 0 }
     };
+    // Satellites d'observation : pays vise -> pays qui le voient en entier.
+    let mut observe: HashMap<u32, Vec<u32>> = HashMap::new();
+    for &id in &calc {
+        for c in crate::satellites::observes(m, id) {
+            observe.entry(c).or_default().push(id);
+        }
+    }
     for (i, c) in m.cases.iter().enumerate() {
         let Some(o) = c.proprio else { continue };
+        if !observe.is_empty() {
+            for id in observe.get(&o).into_iter().flatten() {
+                vue.get_mut(id).unwrap()[i] = true;
+            }
+        }
         let Some(v) = vue.get_mut(&o) else { continue };
         let r = m.portee(1.0 + bonus(o) as f64);
         for k in m.rayon(i, r) {
@@ -237,6 +251,8 @@ pub fn init(m: &Monde, nom: &str, admin: bool, vitesse: f64, vex_url: &str) -> S
             "prix_plan": jeu::PRIX_PLAN,
             "strategie": crate::strategie::defs(),
             "conseil": crate::diplomatie::defs(),
+            "generaux": crate::generaux::defs(),
+            "satellites": crate::satellites::SATELLITES,
         }
     })
     .to_string()
@@ -439,6 +455,8 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
     let missiles: Vec<Value> = m
         .missiles
         .values()
+        // Les tirs ennemis pas encore detectes ne se voient pas.
+        .filter(|x| x.vu || Some(x.proprio) == pid || m.cases[x.cible].proprio != pid)
         .map(|x| json!({"id": x.id, "proprio": x.proprio, "genre": x.genre, "depart": x.depart, "cible": x.cible, "progres": x.progres, "duree": x.duree}))
         .collect();
 
@@ -497,6 +515,15 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
                 o.insert("suzerain".into(), json!(s));
                 o.insert("rancon".into(), json!(crate::vassaux::rancon(&b)));
             }
+            o.insert("generaux_max".into(), json!(crate::generaux::places(p)));
+            o.insert("general_prix".into(), json!(crate::generaux::prix(p)));
+            o.insert("satellites_max".into(), json!(crate::satellites::places(p)));
+            if !p.satellites.is_empty() {
+                o.insert("renseignements".into(), crate::satellites::renseignements(m, p.id));
+            }
+            if let Some(f) = m.blocus.iter().find(|x| x.de == p.id) {
+                o.insert("flotte".into(), json!(f.flotte));
+            }
             o.insert("voix".into(), json!(crate::diplomatie::voix(p, &b)));
             o.insert("accords_max".into(), json!(crate::diplomatie::accords_max(p)));
             o.insert(
@@ -506,7 +533,7 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
                     "robotique": p.niv("robotique"),
                     "logistique": p.niv("logistique"),
                     "niv_max": jeu::niveau_max(p),
-                    "frais": jeu::frais_marche(p),
+                    "frais": jeu::frais_marche(p) + if crate::marine::bloque(m, p.id).is_some() { crate::marine::FRAIS } else { 0.0 },
                     "mondialisation": p.a("eco_mondialisation"),
                 }),
             );
@@ -580,6 +607,10 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
         out.as_object_mut().unwrap().insert("publics".into(), p.clone());
     }
     let o = out.as_object_mut().unwrap();
+    if m.routes_rev != suivi.routes {
+        o.insert("routes".into(), json!(crate::routes::vue(m, suivi.routes)));
+        suivi.routes = m.routes_rev;
+    }
     match vision {
         Some(v) => {
             o.insert("vision".into(), v);
@@ -598,5 +629,6 @@ pub fn publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Value {
         "classement": classement(m, bl),
         "diplo": crate::diplomatie::vue(m),
         "semaine": crate::equilibre::vue(m, bl),
+        "blocus": crate::marine::vue(m),
     })
 }

@@ -7,6 +7,7 @@
 
 import { ico, esc, fmt, duree, signe } from './util.js';
 import { drapeau, titre, vide, barre, listeNations } from './panneaux.js';
+import { autresBlocus, ligneBlocus } from './commandement.js';
 
 export const NOMS_EF = {
   credits: 'Crédits', minerais: 'Minerais', vitesse: 'Construction', recherche: 'Recherche', influence: 'Influence', croissance: 'Natalité',
@@ -285,8 +286,8 @@ function blocGuerres(S, guerres) {
       ${recue ? `<div class="wf-ligne-sous">${ico('envelope')} ${esc(p.nom)} ${texteProposition(recue)}.</div>` : ''}
       <div class="wf-boutons">${recue ? `<button class="wf-btn petit" data-act="repondre" data-pays="${p.id}" data-genre="paix" data-accepte="1">Accepter</button>` : ''}
       <button class="wf-btn petit ${recue ? 'secondaire' : ''}" data-act="paix_form" data-pays="${p.id}">${ico('dove')} ${envoyee ? 'Changer votre offre' : 'Proposer la paix'}</button>
-      <button class="wf-btn petit secondaire" data-act="voir" data-case="${p.capitale}">${ico('location-crosshairs')} Voir</button></div></div>`;
-  }).join('') || vide('Vous n\'êtes en guerre avec personne.', 'dove')}</div>`;
+      <button class="wf-btn petit secondaire" data-act="voir" data-case="${p.capitale}">${ico('location-crosshairs')} Voir</button></div>${ligneBlocus(S, p)}</div>`;
+  }).join('') || vide('Vous n\'êtes en guerre avec personne.', 'dove')}</div>${autresBlocus(S)}`;
 }
 
 function blocVassaux(S) {

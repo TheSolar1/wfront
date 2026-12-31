@@ -120,6 +120,10 @@ pub fn commerce(m: &Monde, bl: &mut HashMap<u32, Bilan>) {
     let base: HashMap<u32, f64> = bl.iter().map(|(&k, b)| (k, b.prod[CR])).collect();
     for x in &m.diplo.accords {
         let (Some(&ra), Some(&rb)) = (base.get(&x.a), base.get(&x.b)) else { continue };
+        // Ports bloques : l'accord ne rapporte plus rien (marine.rs).
+        if crate::marine::bloque(m, x.a).is_some() || crate::marine::bloque(m, x.b).is_some() {
+            continue;
+        }
         let g = gain(m, x.a, x.b, ra, rb);
         for (moi, autre) in [(x.a, x.b), (x.b, x.a)] {
             let b = bl.get_mut(&moi).unwrap();
@@ -326,6 +330,9 @@ pub fn mods(m: &Monde, p: &Pays, o: &mut Mods, maint: i64) {
                 }
             }
         }
+    }
+    if crate::marine::bloque(m, p.id).is_some() {
+        o.ajoute("opinion", crate::marine::OPINION, "Blocus maritime");
     }
     // Embargos subis : 4 % de credits chacun (20 % au plus), 1 % pour qui l'impose.
     let subis = m.diplo.embargos.iter().filter(|e| e.contre == p.id).count() as f64;

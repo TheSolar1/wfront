@@ -169,6 +169,13 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
             }
         }
     }
+    for f in &m.blocus {
+        if let Some(b) = out.get_mut(&f.de) {
+            for (t, n) in &f.flotte {
+                *b.unites.entry(t.clone()).or_insert(0) += *n;
+            }
+        }
+    }
     for mi in m.missions.values() {
         if let Some(b) = out.get_mut(&mi.proprio) {
             for (t, n) in &mi.unites {
@@ -275,7 +282,9 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         if p.a("eco_etat_providence") { mult_cr += 0.10; }
         if spe == "commerciale" { mult_cr += 0.15; }
         mult_cr += fab::effet(&p.stock, "credits");
-        cr *= mult_cr * fm(mo.credits);
+        // Batiments relies par la route ou le rail.
+        let reseau = 1.0 + p.reseau.bonus;
+        cr *= mult_cr * fm(mo.credits) * reseau;
 
         // Plus de nourriture dans le jeu (case gardee pour les numeros).
         let no = 0.0;
@@ -287,7 +296,7 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         let le = (2.0 * b.n("foreuse") + 1.0 * car[3]) * ratio;
         let ur = (8.0 * b.n("mine_uranium") + 4.0 * car[2]) * ratio;
         let tr = (8.0 * b.n("extracteur_tr") + 4.0 * car[1]) * ratio;
-        let mine = if spe == "miniere" { 1.20 } else { 1.0 } * fm(mo.minerais);
+        let mine = if spe == "miniere" { 1.20 } else { 1.0 } * fm(mo.minerais) * reseau;
         b.prod = [cr, no, me * mine, le * mine, ur * mine, tr * mine];
 
         // ── Consommation ──
@@ -1753,7 +1762,7 @@ fn arme_speciale(m: &mut Monde, pid: u32, cmd: &Value, regles: &Regles) -> Resul
     let mid = m.nouvel_id();
     m.missiles.insert(mid, MissileVol {
         id: mid, proprio: pid, genre: objet.clone(), depart, cible, progres: 0.0, duree,
-        matiere: 0.0, explosifs: 0.0, fissile: String::new(), ogive: String::new(),
+        matiere: 0.0, explosifs: 0.0, fissile: String::new(), ogive: String::new(), vu: true,
     });
     let nom = m.nom_pays(pid);
     let quoi = fab::nom_objet(&objet);
@@ -2094,6 +2103,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     front::reserves(m, &bl, dt);
     crate::entrainement::evoluer(m, &bl, dt);
     crate::missiles::evoluer(m);
+    crate::marine::evoluer(m);
+    crate::satellites::evoluer(m);
+    crate::generaux::evoluer(m, dt);
     crate::bataille::repartir(m, dt);
     front::avancer(m, dt);
     demo::evoluer(m, &bl, dt);
@@ -2101,6 +2113,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     crate::strategie::evoluer(m, &bl, dt);
     crate::diplomatie::evoluer(m, dt);
     crate::equilibre::evoluer(m, &bl, dt);
+    crate::routes::evoluer(m, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -2514,6 +2527,8 @@ fn missions(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
         }
         m.armees.retain(|_, a| !a.unites.is_empty());
         m.effets.push(Effet { genre: "frappe".into(), case: cible, rayon: 0 });
+        let zone = m.rayon(cible, 1);
+        crate::routes::frapper(m, &zone);
 
         let nom_att = m.nom_pays(pid);
         m.evenement(
@@ -2547,6 +2562,16 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
     for id in ids {
         let mv = m.missiles.get_mut(&id).unwrap();
         mv.progres += dt / mv.duree.max(1.0);
+        // Vu des le tir par satellite, sinon en cours de vol.
+        if !mv.vu {
+            let (cible, de, p, reste) = (mv.cible, mv.proprio, mv.progres, (1.0 - mv.progres) * mv.duree);
+            if let Some(o) = m.cases[cible].proprio.filter(|&o| p < 1.0 && p >= crate::satellites::detection(m, o)) {
+                let nom = m.nom_pays(de);
+                m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, reste.round()), Some(cible));
+                m.missiles.get_mut(&id).unwrap().vu = true;
+            }
+        }
+        let mv = m.missiles.get_mut(&id).unwrap();
         if mv.progres < 1.0 {
             continue;
         }
@@ -2560,11 +2585,18 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
             continue;
         }
 
+        if defenseur.is_none() {
+            if let Some(f) = crate::marine::flotte_ennemie(m, pid, cible) {
+                m.effets.push(Effet { genre: "bombardement".into(), case: cible, rayon: 0 });
+                crate::marine::missile(m, pid, f, &mv.genre, rng);
+                continue;
+            }
+        }
         let nom_att = m.nom_pays(pid);
         let nom_u = unite(&mv.genre).map(|u| u.nom).unwrap_or("Missile");
         // Intercepteurs en stock du defenseur (Patriot, S-400, THAAD...).
         if let Some(d) = defenseur {
-            if let Some(par) = crate::missiles::intercepter(m, d, &mv.genre, cible, rng) {
+            if let Some(par) = crate::missiles::intercepter(m, pid, d, &mv.genre, cible, rng) {
                 m.effets.push(Effet { genre: "interception".into(), case: cible, rayon: 0 });
                 m.evenement(Some(pid), "alerte", format!("{} abattu par un {} adverse.", nom_u, par), Some(cible));
                 m.evenement(Some(d), "victoire", format!("{} de {} abattu par votre {} !", nom_u, nom_att, par), Some(cible));
@@ -2735,6 +2767,7 @@ fn missiles(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
             }
             let cases_zone: Vec<usize> = zone.iter().map(|z| z.0).collect();
             crate::missiles::frapper_lanceurs(m, &cases_zone, chance_lanceurs, rng);
+            crate::routes::frapper(m, &cases_zone);
             // Missile antinavire sur une cote : un navire ennemi coule.
             if let Some(d) = defenseur {
                 if let Some(navire) = crate::missiles::couler(m, pid, d, &mv.genre, cible, rng) {
@@ -2781,7 +2814,7 @@ fn couleur_valide(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
-fn texte_propre(t: &str, max: usize) -> String {
+pub fn texte_propre(t: &str, max: usize) -> String {
     t.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
 }
 
@@ -3557,7 +3590,8 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if m.pays[&pid].materiel.get(&genre).copied().unwrap_or(0) == 0 {
                 return Err(format!("Aucun {} en stock : produisez-en ou achetez-en au marché.", ud.nom));
             }
-            let ok = m.cases[cible].proprio.map(|o| hostile(m, pid, o)).unwrap_or(false);
+            let flotte = md.antinavire && crate::marine::flotte_ennemie(m, pid, cible).is_some();
+            let ok = flotte || m.cases[cible].proprio.map(|o| hostile(m, pid, o)).unwrap_or(false);
             if !ok {
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
@@ -3629,7 +3663,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             m.pays.get_mut(&pid).unwrap().res[CR] -= supplement;
             let duree = (d.max(1.0) / (ud.vitesse * e) * 60.0).max(5.0);
             let mid = m.nouvel_id();
-            m.missiles.insert(mid, MissileVol { id: mid, proprio: pid, genre: genre.clone(), depart, cible, progres: 0.0, duree, matiere, explosifs, fissile, ogive: ogive.to_string() });
+            m.missiles.insert(mid, MissileVol { id: mid, proprio: pid, genre: genre.clone(), depart, cible, progres: 0.0, duree, matiere, explosifs, fissile, ogive: ogive.to_string(), vu: nucleaire });
             if let Some(p) = m.pays.get_mut(&pid) {
                 p.stats.missiles_lances += 1;
             }
@@ -3638,7 +3672,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 m.evenement(None, "nucleaire", format!("ALERTE MONDIALE : lancement nucléaire détecté depuis {} !", nom), Some(cible));
                 crate::diplomatie::tir_nucleaire(m, pid);
             }
-            if let Some(o) = m.cases[cible].proprio {
+            if let Some(o) = m.cases[cible].proprio.filter(|_| nucleaire) {
                 m.attaque(o, format!("Missile entrant tiré par {} ! Impact dans {} s.", nom, (duree / regles.vitesse).round()), Some(cible));
             }
             Ok(format!("{} lancé depuis {} (ogive {}), impact dans {} s.", ud.nom, crate::missiles::nom_lanceur(lanceur), og.1.to_lowercase(), (duree / regles.vitesse).round()))
@@ -3657,6 +3691,9 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         "accord_rompre" | "embargo" | "resolution" | "voter" | "projet" | "projet_abandonner" => crate::diplomatie::commande(m, pid, &b, cmd),
 
         // ── Diplomatie ──
+        "blocus" | "blocus_lever" | "blocus_briser" => crate::marine::commande(m, pid, cmd),
+        "general_nommer" | "general_renvoyer" | "general_front" => crate::generaux::commande(m, pid, cmd),
+        "satellite_lancer" | "satellite_viser" => crate::satellites::commande(m, pid, cmd),
         "vassal_liberer" | "vassal_racheter" | "vassal_revolte" => crate::vassaux::commande(m, pid, &b, cmd),
         "guerre" => {
             let cible = u(cmd, "pays").ok_or("Pays manquant.")? as u32;
@@ -4056,7 +4093,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             }
             let achat = s(cmd, "sens") == "achat";
             let p = &m.pays[&pid];
-            let frais = frais_marche(p);
+            let frais = frais_marche(p) + if crate::marine::bloque(m, pid).is_some() { crate::marine::FRAIS } else { 0.0 };
             let prix = m.prix[r];
             let base = RESSOURCES[r].prix_base;
             if achat {
@@ -4243,6 +4280,9 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         lanceurs: vec![],
         nb_bat: Default::default(),
         strat: Default::default(),
+        reseau: Default::default(),
+        generaux: vec![],
+        satellites: vec![],
     });
     let installe = match reel {
         Some(k) => installer_pays_reel(m, pid, k, regles),

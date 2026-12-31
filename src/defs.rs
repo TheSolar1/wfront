@@ -235,6 +235,9 @@ pub const BATIMENTS: &[BatDef] = &[
     BatDef { id: "silo", nom: "Silo à missiles", icone: "rocket", categorie: "Militaire",
         desc: "Assemble et lance les missiles de croisière, balistiques, hypersoniques et intercontinentaux.",
         cout: r(1200.0, 0.0, 500.0, 100.0, 0.0, 40.0), temps: 120.0, tech: "mil_missiles", depot: D_AUCUN, cote: false, elec: -12.0, constructible: true, produit: "" },
+    BatDef { id: "centre_spatial", nom: "Centre spatial", icone: "satellite", categorie: "Défense",
+        desc: "Lance vos satellites : observation, guidage des missiles, alerte. Deux satellites par niveau, six au plus.",
+        cout: r(6000.0, 0.0, 1800.0, 400.0, 0.0, 120.0), temps: 300.0, tech: "ind_spatial", depot: D_AUCUN, cote: false, elec: -25.0, constructible: true, produit: "" },
     BatDef { id: "defense_aa", nom: "Batterie sol-air", icone: "crosshairs", categorie: "Défense",
         desc: "Abat les avions dans un rayon de 2 cases et intercepte les missiles dans un rayon de 3 cases.",
         cout: r(450.0, 0.0, 200.0, 20.0, 0.0, 15.0), temps: 55.0, tech: "mil_dca", depot: D_AUCUN, cote: false, elec: -6.0, constructible: true, produit: "" },
@@ -890,6 +893,8 @@ pub const TECHS: &[TechDef] = &[
         desc: "+10 % de recherche, débloque l'extracteur de terres rares.", cout: 300.0, prereq: &["ind_extraction"] },
     TechDef { id: "ind_nucleaire_civil", nom: "Nucléaire civil", branche: "industrie", icone: "atom", rang: 4,
         desc: "Centrales nucléaires sûres : plus aucun risque d'accident à leur mise en service.", cout: 600.0, prereq: &["ind_electronique"] },
+    TechDef { id: "ind_spatial", nom: "Programme spatial", branche: "industrie", icone: "satellite", rang: 5,
+        desc: "Débloque le centre spatial et ses satellites : voir un pays entier, mieux guider ses missiles, être prévenu des tirs.", cout: 850.0, prereq: &["ind_electronique", "mil_radar"] },
     TechDef { id: "ind_grands_travaux", nom: "Grands travaux", branche: "industrie", icone: "helmet-safety", rang: 5,
         desc: "Niveau maximal des bâtiments porté de 5 à 8.", cout: 750.0, prereq: &["ind_robotisation"] },
 ];
