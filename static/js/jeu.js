@@ -7,6 +7,7 @@
 import { Carte } from './carte.js';
 import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
+import { LANGUE, tr, trProfond, ajouterNom, nomPays, choisirLangue } from './langue.js';
 import { conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
@@ -45,6 +46,7 @@ function connecter() {
     else if (m.t === 'reponse') {
       const r = attente.get(m.req);
       attente.delete(m.req);
+      if (m.msg) m.msg = tr(m.msg);
       if (r) r(m);
     }
   };
@@ -93,6 +95,9 @@ async function agir(action, params = {}, silencieux = false) {
 // Reception
 // ══════════════════════════════════════════════════════════════════
 function recevoirInit(m) {
+  // Le serveur parle francais : ses textes passent par le dictionnaire de la page.
+  trProfond(m.defs);
+  for (const p of m.monde_reel?.pays || []) { const n = nomPays(p.code, p.nom); ajouterNom(p.nom, n); p.nom = n; }
   S.defs = m.defs;
   S.joueur = m.joueur;
   S.vitesse = m.vitesse || 1;
@@ -127,8 +132,25 @@ function recevoirInit(m) {
   invite();
 }
 
+/** Textes du serveur contenus dans un etat (jamais ceux ecrits par les joueurs). */
+function traduireEtat(e) {
+  if (LANGUE === 'fr') return;
+  for (const p of e.publics?.pays || []) p.nom = tr(p.nom);
+  for (const b of e.publics?.blocs || []) b.nom = tr(b.nom);
+  for (const ev of e.evenements || []) ev.texte = tr(ev.texte);
+  for (const a of e.armees || []) a.nom = tr(a.nom);
+  for (const c of e.chat || []) c.pays = tr(c.pays);
+  const m = e.moi;
+  if (!m) return;
+  m.nom = tr(m.nom);
+  trProfond(m.choix);
+  for (const x of m.strat?.effets || []) x.source = tr(x.source);
+  for (const f of m.opinion_facteurs || []) f[0] = tr(f[0]);
+}
+
 function recevoirEtat(e) {
   const premier = !S.pret;
+  traduireEtat(e);
   if (e.publics) {
     S.pays = new Map(e.publics.pays.map(p => [p.id, p]));
     S.blocs = new Map(e.publics.blocs.map(b => [b.id, b]));
@@ -1020,14 +1042,14 @@ async function majVerifier() {
 }
 async function majLancer() {
   const r = await fetch('admin/maj', { method: 'POST', credentials: 'same-origin' }).then(x => x.json()).catch(() => ({ erreur: 'Serveur injoignable.' }));
-  if (!r.ok) { toast(r.erreur || 'Échec du lancement.', 'err'); return; }
+  if (!r.ok) { toast(tr(r.erreur) || 'Échec du lancement.', 'err'); return; }
   toast('Mise à jour lancée.', 'ok');
   // Suivi : le serveur redemarre pendant la mise a jour (requetes en echec = on reessaie).
   const suivre = async () => {
     try {
       const m = await (await fetch('admin/maj', { credentials: 'same-origin' })).json();
       S.maj = m; majPanneau(true);
-      if (!m.en_cours && m.etat && (m.etat.etape === 'ok' || m.etat.etape === 'erreur')) { toast(m.etat.message, m.etat.etape === 'ok' ? 'ok' : 'err'); return; }
+      if (!m.en_cours && m.etat && (m.etat.etape === 'ok' || m.etat.etape === 'erreur')) { toast(tr(m.etat.message), m.etat.etape === 'ok' ? 'ok' : 'err'); return; }
     } catch {}
     setTimeout(suivre, 5000);
   };
@@ -1192,7 +1214,7 @@ function listeBatimentsTuto() {
     if (!cats.has(b.categorie)) cats.set(b.categorie, []);
     cats.get(b.categorie).push(b);
   }
-  return `<div class="wf-tuto-liste">${[...cats].map(([c, l]) => `<h4>${esc(c)}</h4>${l.map(b => `
+  return `<div class="wf-tuto-liste">${[...cats].map(([c, l]) => `<h4>${esc(tr(c))}</h4>${l.map(b => `
     <div class="wf-tuto-bat"><span class="wf-tuto-bat-ic">${ico(b.icone)}</span><div><b>${esc(b.nom)}</b>${b.tech ? `<em>${ico('lock')} ${esc(techs.get(b.tech) || b.tech)}</em>` : ''}
     <small>${esc(b.desc)}</small></div></div>`).join('')}`).join('')}</div>`;
 }
@@ -1467,6 +1489,7 @@ const ACTIONS = {
     if (voulu && !S.params.notifAttaque) toast('Notifications refusées par le navigateur.', 'alerte', 'bell-slash');
     majPanneau(true);
   },
+  langue: d => { if (d.langue !== LANGUE) choisirLangue(d.langue); },
   notif_essai: () => notifierAttaque({ texte: 'Ceci est un essai : vous serez prévenu ainsi quand on vous attaque.', case: S.moi ? S.moi.capitale : null }, true),
   natalite: () => agir('natalite', { prime: +val('pop-prime') || 0 }),
   tva: () => agir('tva', { taux: (+val('tva-taux') || 0) / 100 }),

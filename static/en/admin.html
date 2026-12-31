@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="__THEME__">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WFront — administration</title>
+  <link rel="icon" type="image/svg+xml" href="static/img/wfront.svg">
+  <link rel="stylesheet" href="static/css/theme.css?v=__V__">
+  <link rel="stylesheet" href="static/css/wfront.css?v=__V__">
+  <meta name="theme-color" content="#4fa553">
+  <meta name="robots" content="noindex">
+</head>
+<body class="wf-dev" data-admin="__ADMIN__" data-invite="__INVITE__">
+  <div class="card wf-dev-carte">
+    <div class="card-header">
+      <div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/shield-halved.svg')"></i></div>
+      <div class="card-header-text"><div class="card-title">Administration</div><div class="card-subtitle">__NOM__</div></div>
+    </div>
+    <div class="wf-avert" id="erreur" hidden><i class="ico" style="--ic:url('__P__/static/img/solid/triangle-exclamation.svg')"></i><span></span></div>
+
+    <div id="deja" hidden>
+      <p>Administration is open: the <b>Administration</b> menu is in the game.</p>
+      <div class="wf-form">
+        <a class="wf-btn" href="jeu">Open the game</a>
+      </div>
+    </div>
+
+    <div id="invite" hidden>
+      <p>You are playing as a guest: administration is reserved for VEX accounts.</p>
+      <div class="wf-form">
+        <a class="wf-btn" href="__VEX_DIRECT__"><img src="static/img/vex.svg" alt="" class="wf-btn-logo"> Sign in with VEX</a>
+      </div>
+    </div>
+
+    <div id="choix" hidden>
+      <p>Administration opens by itself for the VEX accounts listed in <code>"admins"</code> in WFront's <code>config.json</code>. Your account: <code>__COMPTE__</code></p>
+      <details>
+        <summary>Recovery code</summary>
+        <p class="wf-note">As a fallback, the server writes a single-use code to <code>data/admin_code.txt</code> (only someone with access to the server can read it).</p>
+        <div class="wf-form">
+          <label>Code <input id="code" inputmode="numeric" placeholder="1234-5678" maxlength="9"></label>
+          <button class="wf-btn secondaire" id="valider-code">Confirm</button>
+        </div>
+      </details>
+    </div>
+    <a class="wf-lien" href="jeu">Back to the game</a>
+  </div>
+  <script type="module">
+    import { tr } from './static/js-en/langue.js?v=__V__';
+    window.wfTr = tr;
+  </script>
+  <script>
+    (function () {
+      var b = document.body.dataset;
+      var etat = b.admin === '1' ? 'deja' : b.invite === '1' ? 'invite' : 'choix';
+      document.getElementById(etat).hidden = false;
+      var boite = document.getElementById('erreur');
+      var bouton = document.getElementById('valider-code');
+      if (bouton) bouton.addEventListener('click', async function () {
+        boite.hidden = true;
+        var r = await fetch('admin/code', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: document.getElementById('code').value }) });
+        var d = {}; try { d = await r.json(); } catch (e) {}
+        if (r.ok) location.reload();
+        else { boite.hidden = false; boite.querySelector('span').textContent = (d.erreur && window.wfTr ? window.wfTr(d.erreur) : d.erreur) || 'Refused.'; }
+      });
+    })();
+  </script>
+</body>
+</html>

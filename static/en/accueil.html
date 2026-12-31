@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="__THEME__">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WFront</title>
+  <link rel="icon" type="image/svg+xml" href="static/img/wfront.svg">
+  <link rel="stylesheet" href="static/css/theme.css?v=__V__">
+  <link rel="stylesheet" href="static/css/wfront.css?v=__V__">
+  <meta name="theme-color" content="#4fa553">
+</head>
+<body class="wf-accueil" data-connecte="__CONNECTE__" data-mode="__MODE__" data-invite="__INVITE__">
+  <div class="top-nav-bar-haut7844" role="navigation">
+    <div class="top-nav-left-7844">
+      <button class="apps-btn-nav-7844 wf-apps-vex wf-si-connecte" id="apps-btn-nav" aria-label="Apps">
+        <img src="static/img/solid/table-cells.svg" class="topbar-btn-svg-7844" alt="apps">
+      </button>
+      <a href="./" title="WFront"><img src="static/img/wfront.svg" alt="WFront" class="nav-logo-flat-7844 wf-nav-logo"></a>
+    </div>
+    <div class="top-nav-right-7844">
+      <a class="wf-langue" href="langue?l=fr" lang="fr">Français</a>
+      <a href="__ENTREE__" class="apps-btn-nav-7844 wf-si-deconnecte wf-entree" title="Sign in with VEX">
+        <img src="static/img/solid/right-to-bracket.svg" class="topbar-btn-svg-7844" alt="sign in">
+      </a>
+      <div class="user-info-top-7844 wf-si-connecte" id="user-info-top" tabindex="0" role="button" aria-haspopup="true" aria-expanded="false">
+        __NOM_TOP__
+        <img src="static/img/solid/user.svg" class="user-icon-top-7844" alt="profile">
+      </div>
+    </div>
+  </div>
+  <!-- Grille d'applications VEX (comme build_nav_html() de VEX) -->
+  <div class="apps-popup-7844" id="apps-popup">
+    <div class="apps-grid-7844">
+      <a class="app-item-7844" href="__VEX__/login/dashboard" title="Home"><span class="app-icon-wrap-7844"><img src="static/img/solid/home.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Home</span></a>
+      <a class="app-item-7844" href="__VEX__/mess/" title="Mail"><span class="app-icon-wrap-7844"><img src="static/img/solid/envelope.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Mail</span></a>
+      <a class="app-item-7844" href="__VEX__/fchier/" title="Files"><span class="app-icon-wrap-7844"><img src="static/img/solid/folder-open.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Files</span></a>
+      <a class="app-item-7844" href="__VEX__/viso/" title="Videos"><span class="app-icon-wrap-7844"><img src="static/img/solid/video.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Videos</span></a>
+      <a class="app-item-7844" href="__VEX__/sitec/" title="Sitec"><span class="app-icon-wrap-7844"><img src="static/img/solid/globe.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Sitec</span></a>
+      <a class="app-item-7844" href="__VEX__/recherche/" title="Research"><span class="app-icon-wrap-7844"><img src="static/img/solid/magnifying-glass.svg" alt="" class="app-svg-icon-7844"></span><span class="app-label-7844">Research</span></a>
+    </div>
+  </div>
+  <div class="profile-menu-7844" id="profile-menu" role="menu">
+    <a href="__VEX__/login/account" class="wf-lien-vex"><img src="static/img/solid/user-circle.svg" class="pm-icon-svg-7844" alt="">My account</a>
+    <a href="__VEX__/login/account" class="wf-lien-vex"><img src="static/img/solid/cog.svg" class="pm-icon-svg-7844" alt="">Settings</a>
+    <a href="__VEX__/login/logout"><img src="static/img/solid/right-from-bracket.svg" class="pm-icon-svg-7844" alt="">Sign out</a>
+  </div>
+
+  <div class="content-area wf-accueil-contenu">
+    <section class="welcome-section wf-hero">
+      <div>
+        <div class="wf-hero-badge"><i class="ico" style="--ic:url('__P__/static/img/solid/helmet-safety.svg')"></i> In development</div>
+        <div class="welcome-title">Strategy · Geopolitics · War</div>
+        <div class="welcome-name">WFront</div>
+        <p class="wf-hero-txt">A multiplayer strategy and war game played right in your browser. Take control of a country, make it grow, manage your alliances… then war.</p>
+        <div class="wf-hero-actions">
+          <a class="wf-btn blanc wf-si-connecte" href="jeu"><i class="ico" style="--ic:url('__P__/static/img/solid/play.svg')"></i> Play</a>
+          <a class="wf-btn blanc wf-si-deconnecte wf-entree" href="__VEX_DIRECT__"><i class="ico" style="--ic:url('__P__/static/img/solid/right-to-bracket.svg')"></i> Sign in with VEX</a>
+          <a class="wf-btn blanc wf-si-deconnecte wf-invite" href="connexion#invite"><i class="ico" style="--ic:url('__P__/static/img/solid/user.svg')"></i> Play without an account</a>
+          <span class="wf-hero-note wf-si-deconnecte">Your VEX account is all you need: one click, you sign in on VEX and come back to play. <a href="__CONNEXION__">Another VEX node</a></span>
+        </div>
+      </div>
+      <div class="wf-hero-stats" id="wf-stats">
+        <div><b id="st-pays">—</b><span>nations</span></div>
+        <div><b id="st-blocs">—</b><span>blocs</span></div>
+        <div><b id="st-guerres">—</b><span>wars</span></div>
+        <div><b id="st-ligne">—</b><span>online</span></div>
+      </div>
+    </section>
+
+    <div class="content-grid wf-atouts">
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/map-location-dot.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">A growing country</div><div class="card-subtitle">Territory</div></div></div>
+        <p>As in OpenFront: right-click the map and your troops take the neighbouring land, tile by tile. The bigger your country, the bigger your army.</p>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/oil-well.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">Resources of your own</div><div class="card-subtitle">Economy</div></div></div>
+        <p>Oil, metal, uranium, rare minerals: each region has its deposits. Exploit them, trade them on the world market or fight over them.</p>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/flask.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">Technology tree</div><div class="card-subtitle">Research</div></div></div>
+        <p>Five branches — military, economy, society, diplomacy, industry — and more than forty interlocking technologies, from conscription to nuclear deterrence.</p>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/people-group.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">Bloc alliances</div><div class="card-subtitle">Diplomacy</div></div></div>
+        <p>Found or join a bloc: shared vision, common treasury, private channel and collective defence — attacking one member means attacking the whole bloc.</p>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/jet-fighter.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">Real-time war</div><div class="card-subtitle">Military</div></div></div>
+        <p>Infantry, tanks, artillery, aircraft, ships, submarines, missiles… all the way to nuclear. Battles play out live on a 3D map, with fog of war.</p>
+      </div>
+      <div class="card">
+        <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/ranking-star.svg')"></i></div>
+          <div class="card-header-text"><div class="card-title">World rankings</div><div class="card-subtitle">Competition</div></div></div>
+        <p>Overall, military, economy, territory, technology, population, diplomacy, victories and blocs: there is more than one way to dominate the world.</p>
+      </div>
+    </div>
+
+    <div class="card wf-techno">
+      <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/code.svg')"></i></div>
+        <div class="card-header-text"><div class="card-title">Under the hood</div><div class="card-subtitle">Independent Rust server, connected to your VEX account</div></div></div>
+      <div class="wf-puces">
+        <span class="wf-puce accent">Rust</span><span class="wf-puce">Axum + Tokio</span><span class="wf-puce">Real-time WebSocket</span>
+        <span class="wf-puce">Three.js</span><span class="wf-puce">VEX accounts (MySQL)</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="static/js-en/nav.js?v=__V__"></script>
+  <script>
+    (function () {
+      var c = document.body.dataset.connecte === '1';
+      if (document.body.dataset.mode === 'reseau') {
+        document.querySelectorAll('#profile-menu a').forEach(function (a) { if (a.href.indexOf('logout') >= 0) a.href = 'deconnexion'; });
+      }
+      document.querySelectorAll(c ? '.wf-si-deconnecte' : '.wf-si-connecte').forEach(function (e) { e.remove(); });
+      // Nœud deja utilise sur ce navigateur : connexion directe dessus.
+      try {
+        var n = localStorage.getItem('wf_noeud');
+        if (n && document.body.dataset.mode === 'reseau') {
+          document.querySelectorAll('.wf-entree').forEach(function (a) { a.href = 'auth/debut?noeud=' + encodeURIComponent(n); });
+        }
+      } catch (x) {}
+      function maj() {
+        fetch('api/statut', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+          document.getElementById('st-pays').textContent = s.pays;
+          document.getElementById('st-blocs').textContent = s.blocs;
+          document.getElementById('st-guerres').textContent = s.guerres;
+          document.getElementById('st-ligne').textContent = s.en_ligne;
+        }).catch(function () {});
+      }
+      maj();
+      setInterval(maj, 15000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,2453 @@
+// Fichier fabrique par outils/langue/fabriquer.js : ne pas modifier a la main.
+// ══════════════════════════════════════════════════════════════════
+// panneaux.js — Contenu des panneaux lateraux
+// Chaque panneau renvoie du HTML ; les boutons portent un attribut
+// data-act lu par jeu.js (delegation d'evenements), jamais de
+// gestionnaire attache ici.
+// ══════════════════════════════════════════════════════════════════
+
+import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
+import { LANGUE, tr } from './langue.js';
+import { panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
+
+const NOMS_REL = { paix: 'Peace', guerre: 'War', pna: 'Non-aggression pact' };
+
+// ── Petits composants ─────────────────────────────────────────────
+export function drapeau(p, taille = 28) {
+  if (!p) return `<span class="wf-drapeau" style="--pc:#607d8b;--t:${taille}px">${ico('question')}</span>`;
+  return `<span class="wf-drapeau" style="--pc:${esc(p.couleur)};--t:${taille}px;color:${contraste(p.couleur)}" title="${esc(p.nom)}">${ico(p.embleme || 'star')}</span>`;
+}
+
+function puce(texte, cls = '', icone = '') {
+  return `<span class="wf-puce ${cls}">${icone ? ico(icone) : ''}${esc(texte)}</span>`;
+}
+
+export function barre(k, cls = '') {
+  const v = Math.max(0, Math.min(1, k));
+  return `<div class="wf-barre ${cls}"><div style="width:${(v * 100).toFixed(1)}%"></div></div>`;
+}
+
+export function cout(S, c, compact = false) {
+  const res = S.moi ? S.moi.res : null;
+  return `<span class="wf-cout">${c.map((v, i) => {
+    if (!v) return '';
+    const r = S.defs.ressources[i];
+    const manque = res && res[i] + 1e-6 < v;
+    return `<span class="wf-cout-r ${manque ? 'manque' : ''}" title="${esc(r.nom)}">${ico(r.icone, '', `color:${r.couleur}`)}${fmt(v)}${compact ? '' : ''}</span>`;
+  }).join('')}</span>`;
+}
+
+function peutPayer(S, c) {
+  return S.moi && c.every((v, i) => S.moi.res[i] + 1e-6 >= v);
+}
+
+export function titre(t, icone, droite = '') {
+  return `<div class="wf-section-titre">${ico(icone)}<span>${esc(t)}</span><span class="wf-espace"></span>${droite}</div>`;
+}
+
+export function vide(texte, icone = 'circle-info') {
+  return `<div class="wf-vide">${ico(icone)}<p>${texte}</p></div>`;
+}
+
+export function nomCase(S, i) {
+  const [x, y] = S.g.xy(i);
+  return `${S.defs.terrains[S.carte.terrain[i]].nom} (${x}, ${y})`;
+}
+
+function aTech(S, t) { return !t || (S.moi && S.moi.techs.includes(t)); }
+function nomTech(S, t) {
+  if (t.startsWith('am:')) {
+    const a = S.defs.ameliorations.find(x => x.id === t.slice(3));
+    return a ? `${a.nom} lvl ${(S.moi?.amelio?.[a.id] || 0) + 1}` : t;
+  }
+  return S.defs.techs.find(x => x.id === t)?.nom || t;
+}
+function batDef(S, id) { return S.defs.batiments.find(b => b.id === id); }
+function uniDef(S, id) { return S.defs.unites.find(u => u.id === id); }
+function misDef(S, id) { return (S.defs.missiles || []).find(x => x.id === id); }
+const CLASSES_MISSILES = [
+  ['tactique', 'Tactical', 'Short range, fired from mobile launchers.'],
+  ['croisiere', 'Cruise', 'Accurate and low-flying: easy prey for surface-to-air batteries.'],
+  ['antinavire', 'Anti-ship', 'Hit an enemy coast and sink its ships.'],
+  ['balistique', 'Ballistic', 'Heavy and fast, hard to intercept.'],
+  ['icbm', 'Intercontinental', 'Unlimited range: silos, strategic launchers, submarines.'],
+  ['hypersonique', 'Hypersonic', 'Almost impossible to intercept.'],
+  ['intercepteur', 'Interceptors (defence)', 'Fire on their own when an enemy missile targets a covered area.'],
+];
+const NOMS_LANCEURS = { silo: 'silo', cotiere: 'coastal battery', navire: 'ship', sous_marin: 'submarine', avion: 'aircraft', bombardier: 'bomber', defense_aa: 'surface-to-air battery', site_antimissile: 'anti-missile site', himars: 'HIMARS', tel_iskander: 'Iskander launcher', tel_strategique: 'strategic launcher', lanceur_sol_air: 'surface-to-air launcher' };
+const nomsLanceurs = md => md.lanceurs.map(l => NOMS_LANCEURS[l] || l).join(', ');
+
+function composition(S, unites) {
+  return Object.entries(unites || {}).map(([t, n]) => {
+    const u = uniDef(S, t);
+    return `<span class="wf-compo" title="${esc(u?.nom || t)}">${ico(u?.icone || 'question')}${n}</span>`;
+  }).join('');
+}
+
+/** Joueur d'un pays : nom, ou « Ordinateur » avec une icone pour un bot. */
+function joueurDe(p) {
+  if (!p) return '';
+  return esc(p.joueur);
+}
+
+function listeChantiers(S) {
+  const m = S.moi;
+  if (!m || !m.chantiers.length) return vide('No construction in progress.', 'helmet-safety');
+  return `<div class="wf-liste">${m.chantiers.map(c => {
+    const d = batDef(S, c.bat);
+    const actif = true; // tous les chantiers avancent en meme temps
+    const reste = c.reste / Math.max(0.01, m.bilan.vitesse) / S.vitesse;
+    return `<div class="wf-ligne">
+      <span class="wf-ligne-ic">${ico(d?.icone)}</span>
+      <div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${esc(d?.nom)}${c.niv ? ` <small>lvl ${c.niv}</small>` : ''}</div>
+        <div class="wf-ligne-sous">${esc(nomCase(S, c.case))} · ${actif ? duree(reste) : 'waiting for a free slot'}</div>
+        ${barre(1 - c.reste / c.total, actif ? '' : 'attente')}
+      </div>
+      <button class="wf-btn-ic" data-act="voir" data-case="${c.case}" title="Locate">${ico('location-crosshairs')}</button>
+      <button class="wf-btn-ic danger" data-act="annuler_chantier" data-id="${c.id}" title="Cancel (50 % refunded)">${ico('xmark')}</button>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function listeProductions(S) {
+  const m = S.moi;
+  if (!m || !m.productions.length) return vide('No military orders.', 'industry');
+  const vues = new Set();
+  return `<div class="wf-liste">${m.productions.map(p => {
+    const u = uniDef(S, p.unite);
+    const actif = !vues.has(p.case);
+    vues.add(p.case);
+    return `<div class="wf-ligne">
+      <span class="wf-ligne-ic">${ico(u?.icone)}</span>
+      <div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${p.qte} × ${esc(u?.nom)}</div>
+        <div class="wf-ligne-sous">${esc(batDef(S, u?.batiment)?.nom || '')} · ${esc(nomCase(S, p.case))} · ${actif ? 'in production' : 'queued'}</div>
+        ${barre(1 - p.reste / p.total, actif ? '' : 'attente')}
+      </div>
+      <button class="wf-btn-ic danger" data-act="annuler_production" data-id="${p.id}" title="Cancel (50 % refunded)">${ico('xmark')}</button>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Mon pays
+// ══════════════════════════════════════════════════════════════════
+function panneauPays(S) {
+  const m = S.moi;
+  if (!m) return vide('You do not lead a nation yet.<br><button class="wf-btn" data-act="fonder">Found my nation</button>', 'flag');
+  const b = m.bilan;
+  const spe = S.defs.specialisations.find(s => s.id === m.spe);
+  const bloc = m.bloc != null ? S.blocs.get(m.bloc) : null;
+  const protection = Math.max(0, m.protection - Date.now() / 1000);
+  const elecOk = b.elec_ratio >= 0.999;
+  // La nourriture n'existe plus (case gardee pour les numeros).
+  const lignesRes = S.defs.ressources.map((r, i) => {
+    if (r.id === 'nourriture') return '';
+    const net = b.prod[i] - b.conso[i];
+    return `<tr>
+      <td>${ico(r.icone, '', `color:${r.couleur}`)} ${esc(r.nom)}</td>
+      <td class="num">${fmt(m.res[i])}${i === 0 ? '' : `<small> / ${fmt(b.stock)}</small>`}</td>
+      <td class="num pos">${signe(b.prod[i])}</td>
+      <td class="num neg">${b.conso[i] ? '-' + fmt(b.conso[i], 1) : '0'}</td>
+      <td class="num ${net >= 0 ? 'pos' : 'neg'}"><b>${signe(net)}</b></td>
+    </tr>`;
+  }).join('');
+  return `
+  <div class="wf-carte-pays" style="--pc:${esc(m.couleur)}">
+    ${drapeau(m, 58)}
+    <div class="wf-carte-pays-txt">
+      <h2>${esc(m.nom)}</h2>
+      <p>${m.devise ? '« ' + esc(m.devise) + ' »' : '<i>No motto</i>'}</p>
+      <div class="wf-puces">
+        ${spe ? puce(spe.nom, 'accent', spe.icone) : ''}
+        ${puce((S.defs.regimes || [])[m.regime || 0] || 'Democracy', '', 'landmark-flag')}
+        ${bloc ? `<span class="wf-puce" style="--bc:${esc(bloc.couleur)}">${ico('people-group')}${esc(bloc.sigle)}</span>` : ''}
+        ${protection > 0 ? puce('Protected ' + duree(protection), 'bleu', 'shield-halved') : ''}
+      </div>
+    </div>
+  </div>
+
+  <div class="wf-stats">
+    <div class="wf-stat">${ico('people-group')}<b>${fmtPop(m.pop)}</b><span>Population · capacity ${fmtPop(b.pop_cap)}</span>${barre(m.pop / Math.max(1, b.pop_cap))}</div>
+    <div class="wf-stat">${ico('map-location-dot')}<b>${b.cases}</b><span>Provinces</span></div>
+    <div class="wf-stat">${ico('person-military-rifle')}<b>${fmt(S.moi.troupes)} / ${fmt(b.troupes_max)}</b><span>Troops</span>${barre(S.moi.troupes / Math.max(1, b.troupes_max))}</div>
+    <div class="wf-stat">${ico('handshake')}<b>${fmt(m.influence)}</b><span>Influence · ${signe(b.influence * 60)}/hour</span></div>
+    <div class="wf-stat">${ico('flask')}<b>${signe(b.recherche)}/min</b><span>Research · ${fmt(m.recherche_stock)} pts in reserve</span></div>
+    <div class="wf-stat ${elecOk ? '' : 'alerte'}">${ico('bolt')}<b>${fmt(b.elec_prod)} / ${fmt(b.elec_cons)}</b><span>Electricity ${elecOk ? 'sufficient' : '— output ' + Math.round(b.elec_ratio * 100) + ' %'}</span>${barre(b.elec_cons ? Math.min(1, b.elec_prod / b.elec_cons) : 1, elecOk ? '' : 'rouge')}</div>
+    <div class="wf-stat">${ico('shield-halved')}<b>${fmt(b.puissance)}</b><span>Military power</span></div>
+    <div class="wf-stat">${ico('gears')}<b>×${b.vitesse.toFixed(2)}</b><span>Construction speed · unlimited sites</span></div>
+    <div class="wf-stat">${ico('ranking-star')}<b>${fmt(m.scores.global)}</b><span>Overall score</span></div>
+  </div>
+
+  ${blocOpinion(S)}
+
+  ${blocTva(S)}
+
+  ${titre('Economy (per minute)', 'chart-line')}
+  <table class="wf-table">
+    <thead><tr><th>Resource</th><th class="num">Stock</th><th class="num">Prod.</th><th class="num">Used</th><th class="num">Net</th></tr></thead>
+    <tbody>${lignesRes}</tbody>
+  </table>
+  ${m.res[0] <= 0 && b.conso[0] > b.prod[0] ? `<div class="wf-avert">${ico('triangle-exclamation')} Empty treasury: your soldiers are deserting.</div>` : ''}
+
+
+  ${titre('Construction sites', 'helmet-safety', `<small>${m.chantiers.length} in progress</small>`)}
+  ${listeChantiers(S)}
+  ${titre('Military orders', 'industry')}
+  ${listeProductions(S)}
+
+  ${titre('War record', 'medal')}
+  <div class="wf-stats petit">
+    <div class="wf-stat"><b>${m.stats.combats_gagnes}</b><span>Victories</span></div>
+    <div class="wf-stat"><b>${m.stats.combats_perdus}</b><span>Defeats</span></div>
+    <div class="wf-stat"><b>${m.stats.cases_conquises}</b><span>Provinces conquered</span></div>
+    <div class="wf-stat"><b>${fmt(m.stats.unites_detruites)}</b><span>Enemy power destroyed</span></div>
+    <div class="wf-stat"><b>${m.stats.missiles_lances}</b><span>Missiles launched</span></div>
+    <div class="wf-stat"><b>${m.stats.frappes_nucleaires}</b><span>Nuclear strikes</span></div>
+  </div>
+
+  ${titre('Nation profile', 'pen')}
+  <div class="wf-form">
+    <label>Motto<input id="profil-devise" data-garder maxlength="80" value="${esc(m.devise)}" placeholder="E.g. Liberty, industry, power"></label>
+    <label>Colour</label>
+    <div class="wf-palette" data-choix="profil-couleur">${S.defs.couleurs.map(c => `<button class="wf-pastille ${c === m.couleur ? 'actif' : ''}" style="--c:${c}" data-act="choisir" data-groupe="profil-couleur" data-val="${c}"></button>`).join('')}
+      <input type="color" id="profil-couleur" data-garder value="${esc(m.couleur)}" title="Custom colour"></div>
+    <label>Emblem</label>
+    <div class="wf-emblemes">${S.defs.emblemes.map(e => `<button class="wf-embleme ${e === m.embleme ? 'actif' : ''}" data-act="choisir" data-groupe="profil-embleme" data-val="${e}">${ico(e)}</button>`).join('')}</div>
+    <input type="hidden" id="profil-embleme" data-garder value="${esc(m.embleme)}">
+    <button class="wf-btn" data-act="profil">${ico('floppy-disk')} Save profile</button>
+  </div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Construction
+// ══════════════════════════════════════════════════════════════════
+/** Produit fabrique exige (batiment ou unite debloques par une recette)
+ *  et absent du stock : texte a afficher, sinon ''. */
+function manqueProduit(S, d, qte = 1) {
+  if (!d.produit || possede(S, d.produit) + 1e-9 >= qte) return '';
+  return 'Requires: ' + nomObjet(S, d.produit).toLowerCase() + ' (Crafting)';
+}
+
+/** Ce que debloque un produit (batiments et unites qui l'exigent). */
+function debloque(S, id) {
+  return [...S.defs.batiments.filter(d => d.produit === id), ...S.defs.unites.filter(u => u.produit === id)].map(d => d.nom);
+}
+
+function raisonBatiment(S, d, i) {
+  // Montagne (terrain 5) : pente trop forte pour bâtir.
+  if (S.carte.terrain[i] === 5) return 'Impossible on mountains (slope too steep)';
+  if (d.tech && !aTech(S, d.tech)) return 'Technology: ' + nomTech(S, d.tech);
+  if (d.depot && S.carte.depot[i] !== d.depot) return 'Needs: ' + S.defs.depots[d.depot].nom.toLowerCase();
+  if (d.cote && S.carte.cotes[i] !== '1') return 'Only on a coast';
+  return '';
+}
+
+function panneauConstruction(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation first.', 'flag');
+  const i = S.selCase;
+  let corps = '';
+  if (i == null || S.carte.proprio[i] !== m.id) {
+    // Resume des batiments
+    const parType = new Map();
+    for (let k = 0; k < S.g.n; k++) {
+      if (S.carte.proprio[k] === m.id && S.carte.bat[k]) {
+        const t = S.carte.bat[k];
+        if (!parType.has(t)) parType.set(t, []);
+        parType.get(t).push(k);
+      }
+    }
+    corps = `${vide('Select one of your provinces on the map to build there or upgrade a building.<br><small>Tip: empty provinces of your territory are outlined in your colours.</small>', 'hand-pointer')}
+    ${titre('Your infrastructure', 'city')}
+    <div class="wf-liste">${[...parType.entries()].map(([t, cases]) => {
+      const d = batDef(S, t);
+      const niveaux = cases.reduce((a, k) => a + S.carte.niv[k], 0);
+      return `<div class="wf-ligne">
+        <span class="wf-ligne-ic">${ico(d?.icone)}</span>
+        <div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(d?.nom)}</div>
+        <div class="wf-ligne-sous">${cases.length} site${cases.length > 1 ? 's' : ''} · ${niveaux} level${niveaux > 1 ? 'x' : ''} in total</div></div>
+        <button class="wf-btn-ic" data-act="voir" data-case="${cases[0]}" title="Locate">${ico('location-crosshairs')}</button>
+      </div>`;
+    }).join('') || vide('No infrastructure yet.')}</div>`;
+  } else {
+    const t = S.carte.terrain[i];
+    const terre = S.defs.terrains[t].terre;
+    const b = S.carte.bat[i];
+    const irr = S.carte.irr[i];
+    const enCours = m.chantiers.find(c => c.case === i);
+    corps = `<div class="wf-case-entete">
+      ${ico('location-dot')}<div><b>${esc(nomCase(S, i))}</b>
+      <small>${S.carte.depot[i] ? esc(S.defs.depots[S.carte.depot[i]].nom) : 'No deposit'}${S.carte.cotes[i] === '1' ? ' · Coast' : ''}</small></div></div>`;
+    if (irr) corps += `<div class="wf-avert">${ico('radiation')} Irradiated zone: nothing can be built for now.</div>`;
+    if (enCours) corps += `<div class="wf-info">${ico('helmet-safety')} Construction in progress here.</div>`;
+    if (!terre) {
+      corps += vide('You cannot build at sea.', 'water');
+    } else if (b) {
+      const d = batDef(S, b);
+      const niv = S.carte.niv[i];
+      const max = m.mods.niv_max;
+      const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe, m) : null;
+      const militaire = S.defs.unites.some(u => u.batiment === b);
+      corps += `<div class="wf-bat-carte grand">
+        <span class="wf-bat-ic">${ico(d.icone)}</span>
+        <div><h3>${esc(d.nom)} <small>level ${niv} / ${max}</small></h3><p>${esc(d.desc)}</p></div>
+      </div>
+      ${c ? `<div class="wf-action-ligne"><div>Level ${niv + 1}: ${cout(S, c)} <small>${ico('clock')} ${duree(tempsBatiment(d, niv + 1) / m.bilan.vitesse / S.vitesse)}</small></div>
+        <button class="wf-btn" data-act="ameliorer" data-case="${i}" ${!peutPayer(S, c) || enCours || irr ? 'disabled' : ''}>${ico('arrow-up')} Upgrade</button></div>` : `<div class="wf-info">${ico('crown')} Maximum level reached.</div>`}
+      <div class="wf-boutons">
+        ${militaire ? `<button class="wf-btn secondaire" data-act="ouvrir" data-panneau="armee" data-prod="${i}">${ico('person-military-rifle')} Produce units</button>` : ''}
+        ${b !== 'capitale' ? `<button class="wf-btn danger" data-act="demolir" data-case="${i}">${ico('trash')} Demolish</button>` : ''}
+      </div>`;
+    } else {
+      const cats = new Map();
+      for (const d of S.defs.batiments.filter(x => x.constructible)) {
+        if (!cats.has(d.categorie)) cats.set(d.categorie, []);
+        cats.get(d.categorie).push(d);
+      }
+      for (const [cat, liste] of cats) {
+        corps += titre(cat, 'layer-group');
+        corps += `<div class="wf-bat-grille">${liste.map(d => {
+          const raison = raisonBatiment(S, d, i);
+          const c = coutBatiment(d, 1, m.mods, m.spe, m);
+          const ok = !raison && peutPayer(S, c) && !enCours && !irr;
+          return `<div class="wf-bat-carte ${raison ? 'verrou' : ''}">
+            <span class="wf-bat-ic">${ico(raison ? 'lock' : d.icone)}</span>
+            <div class="wf-bat-txt"><h4>${esc(d.nom)}</h4><p>${esc(d.desc)}</p>
+            ${raison ? `<div class="wf-raison">${esc(raison)}</div>` : `<div>${cout(S, c)} <small>${ico('clock')} ${duree(d.temps / m.bilan.vitesse / S.vitesse)}</small></div>`}</div>
+            ${raison ? '' : `<button class="wf-btn petit" data-act="construire" data-case="${i}" data-bat="${d.id}" ${ok ? '' : 'disabled'}>Build</button>`}
+          </div>`;
+        }).join('')}</div>`;
+      }
+    }
+  }
+  return `${titre('Construction in progress', 'helmet-safety', `<small>${m.chantiers.length} at the same time</small>`)}${listeChantiers(S)}${corps}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Menu de la case (inspecteur) : tout se fait depuis la case cliquée
+// ══════════════════════════════════════════════════════════════════
+const BAT_PRODUCTION = {
+  mine: [2, 'ore'], carriere: [2, 'ore'], puits_petrole: [2, 'ore'],
+  foreuse: [3, 'meteorite fragments'], mine_uranium: [4, 'uranium'], extracteur_tr: [5, 'rare minerals'],
+};
+
+export function menuCase(S, i) {
+  const m = S.moi;
+  if (!m || m.elimine) return '';
+  const t = S.defs.terrains[S.carte.terrain[i]];
+  const pid = S.carte.proprio[i];
+  if (pid !== m.id || !t.terre) return '';
+  const b = S.carte.bat[i];
+  const irr = S.carte.irr[i];
+  const chantier = m.chantiers.find(c => c.case === i);
+  if (irr) return `<div class="wf-insp-ligne neg">${ico('radiation')} Irradiated zone: nothing can be built here for now.</div>`;
+  if (chantier) {
+    const d = batDef(S, chantier.bat);
+    return `<div class="wf-menu-bloc"><div class="wf-insp-ligne">${ico(d?.icone || 'helmet-safety')} <b>Construction: ${esc(d?.nom)}${chantier.niv > 1 ? ` lvl ${chantier.niv}` : ''}</b></div>
+      ${barre(1 - chantier.reste / chantier.total)}
+      <button class="wf-btn petit danger" data-act="annuler_chantier" data-id="${chantier.id}">${ico('xmark')} Cancel (50 % refunded)</button></div>`;
+  }
+  if (!b) return menuConstruire(S, i);
+
+  const d = batDef(S, b);
+  const niv = S.carte.niv[i];
+  const max = m.mods.niv_max;
+  const c = niv < max ? coutBatiment(d, niv + 1, m.mods, m.spe, m) : null;
+  let html = `<div class="wf-menu-bloc">
+    ${c ? `<div class="wf-action-ligne compacte"><div>${ico('arrow-up')} Level ${niv + 1}: ${cout(S, c)} <small>${ico('clock')} ${duree(tempsBatiment(d, niv + 1) / m.bilan.vitesse / S.vitesse)}</small></div>
+      <button class="wf-btn petit" data-act="ameliorer" data-case="${i}" ${peutPayer(S, c) ? '' : 'disabled'}>Upgrade</button></div>`
+      : `<div class="wf-insp-ligne petit">${ico('crown')} Maximum level (${max}).</div>`}
+  </div>`;
+
+  // Contenu propre au bâtiment
+  if (b === 'laboratoire') {
+    html += `<div class="wf-menu-bloc">${corpsRecherche(S, S.brancheRecherche || 'militaire', true)}</div>`;
+  } else if (S.defs.unites.some(u => u.batiment === b)) {
+    html += `<div class="wf-menu-bloc">${menuProduction(S, i)}</div>`;
+  } else if (b === 'ville' || b === 'capitale') {
+    html += `<div class="wf-menu-bloc"><div class="wf-insp-ligne">${ico('people-group')} Population: <b>${fmtPop(m.pop)}</b> / ${fmtPop(m.bilan.pop_cap)}</div>
+      <div class="wf-insp-ligne petit">${esc(d.desc)}</div></div>`;
+  } else if (BAT_PRODUCTION[b]) {
+    const [r, nom] = BAT_PRODUCTION[b];
+    html += `<div class="wf-menu-bloc"><div class="wf-insp-ligne">${ico(S.defs.ressources[r].icone)} Your whole country: <b>${signe(m.bilan.prod[r])} ${nom}/min</b></div>
+      <div class="wf-insp-ligne petit">${esc(d.desc)}</div></div>`;
+  } else if (b === 'enrichissement' || b === 'centrale_nucleaire') {
+    const sur = m.techs.includes('ind_nucleaire_civil');
+    html += `<div class="wf-menu-bloc">
+      <div class="wf-insp-ligne">${ico('res-uranium')} Uranium: <b>${fmt(m.res[4], 1)}</b> · enriched uranium: <b>${fmt(m.ur_enrichi, 1)}</b></div>
+      <div class="wf-insp-ligne petit">${esc(d.desc)}</div>
+      ${m.res[4] < 1 && b === 'enrichissement' ? `<div class="wf-insp-ligne petit">${ico('scale-balanced')} No uranium: buy some at the market or build a uranium mine.</div>` : ''}
+      ${b === 'centrale_nucleaire' && !sur ? `<div class="wf-insp-ligne neg">${ico('triangle-exclamation')} Without “Civil nuclear power”, each upgrade has a 25 % risk of accident.</div>` : ''}
+    </div>`;
+  } else if (b === 'usine') {
+    html += `<div class="wf-menu-bloc"><div class="wf-insp-ligne">${ico('gears')} Construction speed <b>×${m.bilan.vitesse.toFixed(2)}</b> · unlimited parallel sites</div></div>`;
+  } else if (b === 'banque') {
+    html += `<div class="wf-menu-bloc">${menuMarche(S)}</div>`;
+  } else {
+    html += `<div class="wf-menu-bloc"><div class="wf-insp-ligne petit">${esc(d.desc)}</div></div>`;
+  }
+  if (b !== 'capitale') html += `<div class="wf-boutons"><button class="wf-btn petit danger" data-act="demolir" data-case="${i}">${ico('trash')} Demolish</button></div>`;
+  return html;
+}
+
+/** Coût en troupes d'une case (front.rs cout_case), côté client. */
+function coutTroupes(S, i) {
+  const t = S.defs.terrains[S.carte.terrain[i]];
+  const pid = S.carte.proprio[i];
+  if (pid < 0) return S.defs.troupes.cout_neutre * t.cout_mvt;
+  const fort = S.carte.bat[i] === 'fort' ? 1 + 0.3 * S.carte.niv[i] : 1;
+  return 9 * t.cout_mvt * (1 + t.defense) * fort;
+}
+
+/** Province neutre voisine, ou ennemie en guerre : envoyer des troupes
+ *  (comme un clic droit sur la carte). */
+export function menuTroupes(S, i, mode) {
+  const m = S.moi;
+  const envoi = Math.floor(m.troupes * S.ratio);
+  const enCours = (S.attaques || []).filter(a => a.de === m.id && (mode === 'neutre' ? a.cible == null : a.cible === S.carte.proprio[i]));
+  const titreBloc = mode === 'neutre' ? 'Expand here' : mode === 'bateau' ? 'Land here' : 'Attack here';
+  const icone = mode === 'neutre' ? 'map-location-dot' : mode === 'bateau' ? 'ship' : 'person-military-pointing';
+  return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico(icone)} ${titreBloc}</div>
+    <div class="wf-insp-ligne petit">${ico('person-military-rifle')} ${fmt(envoi)} troops sent (${Math.round(S.ratio * 100)} % of the reserve) · about ${fmt(coutTroupes(S, i), 0)} per tile${mode === 'attaque' ? ' + the density of its troops' : ''}</div>
+    ${enCours.map(a => `<div class="wf-insp-ligne petit">${ico('flag')} Offensive in progress: ${fmt(a.troupes)} troops, ${a.prises} tiles taken ${a.bateau ? ` · at sea ${duree(a.bateau.reste / S.vitesse)}` : `<button class="wf-lien" data-act="rappeler" data-id="${a.id}">Recall</button>`}</div>`).join('')}
+    <button class="wf-btn petit ${mode === 'attaque' ? 'danger' : ''}" data-act="etendre" data-case="${i}" ${envoi >= 10 ? '' : 'disabled'}>${ico(icone)} Send ${fmt(envoi)} troops</button>
+    <div class="wf-insp-ligne petit">${ico('computer-mouse')} Shortcut: right-click the tile. The “Send” slider at the bottom left of the map sets the share of troops.</div>
+  </div>`;
+}
+
+/** Diplomatie directe : cliquez sur une case d'un pays pour l'attaquer, lui
+ *  proposer la paix, un pacte ou une alliance, l'aider ou l'espionner. */
+export function menuDiplomatie(S, p) {
+  const m = S.moi;
+  const rel = S.relations[p.id]?.etat || 'paix';
+  const allies = m.bloc != null && m.bloc === p.bloc;
+  const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
+  const recue = S.propositions.filter(x => x.de === p.id && x.a === m.id);
+  const b = [];
+  if (rel === 'guerre') b.push(`<button class="wf-btn petit" data-act="paix_form" data-pays="${p.id}">${ico('dove')} ${envoyee('paix') ? 'Change your offer' : 'Offer peace'}</button>`);
+  else if (!allies) b.push(`<button class="wf-btn petit danger" data-act="guerre" data-pays="${p.id}">${ico('burst')} Attack (declare war)</button>`);
+  if (rel === 'paix' && !allies) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="pna" ${envoyee('pna') ? 'disabled' : ''}>${ico('file-signature')} ${envoyee('pna') ? 'Pact offered' : 'Non-aggression pact'}</button>`);
+  if (rel !== 'guerre' && !allies) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="alliance" ${envoyee('alliance') ? 'disabled' : ''}>${ico('people-group')} ${envoyee('alliance') ? 'Alliance offered' : 'Create an alliance'}</button>`);
+  const accord = accordsDe(S, m.id).includes(p.id), emb = embargoContre(S, m.id, p.id);
+  if (rel !== 'guerre' && !accord && !emb) b.push(`<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="commerce" ${envoyee('commerce') ? 'disabled' : ''}>${ico('handshake')} ${envoyee('commerce') ? 'Agreement offered' : 'Trade agreement'}</button>`);
+  if (!allies) b.push(`<button class="wf-btn petit secondaire" data-act="embargo" data-pays="${p.id}">${ico('ban')} ${emb ? 'Lift the embargo' : 'Embargo'}</button>`);
+  b.push(`<button class="wf-btn petit secondaire" data-act="aide_form" data-pays="${p.id}">${ico('box-open')} Send aid</button>`);
+  return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('handshake')} Diplomacy with ${esc(p.nom)}</div>
+    ${profilStrategique(S, p)}
+    ${recue.map(x => `<div class="wf-insp-ligne">${ico('envelope')} ${esc(p.nom)} ${texteProposition(x)}
+      <button class="wf-btn petit" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="1">Accept</button>
+      <button class="wf-btn petit secondaire" data-act="repondre" data-pays="${p.id}" data-genre="${x.genre}" data-accepte="0">Decline</button></div>`).join('')}
+    <div class="wf-boutons wf-diplo">${b.join('')}</div>
+    <div class="wf-insp-ligne petit">${ico('user-secret')} Spy:
+      <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="sabotage">sabotage</button> ·
+      <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="vol">technology theft</button> ·
+      <button class="wf-lien" data-act="espion" data-pays="${p.id}" data-op="destabilisation">destabilisation</button></div>
+  </div>`;
+}
+
+/** Bâtiments constructibles ici, avec leur coût : un clic sur « Bâtir » suffit. */
+function menuConstruire(S, i) {
+  const m = S.moi;
+  if (S.carte.terrain[i] === 5) {
+    return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('mountain')} Mountain</div>
+      <p class="wf-note">The slope is too steep to build here. Hills and plateaus, however, can be built on.</p></div>`;
+  }
+  const possibles = S.defs.batiments.filter(d => d.constructible && !raisonBatiment(S, d, i));
+  // Les bâtiments qui exploitent le gisement de la case d'abord.
+  possibles.sort((a, b) => (b.depot ? 1 : 0) - (a.depot ? 1 : 0));
+  const verrous = S.defs.batiments.filter(d => d.constructible && d.tech && !aTech(S, d.tech)).length;
+  // Une categorie a la fois : le menu reste court.
+  const cats = [...new Set(possibles.map(d => d.categorie))];
+  const cat = cats.includes(S.catConstruire) ? S.catConstruire : (possibles[0]?.categorie || cats[0]);
+  return `<div class="wf-menu-bloc"><div class="wf-menu-titre">${ico('helmet-safety')} Build here</div>
+    <div class="wf-fab-niveaux">${cats.map(c => `<button class="wf-chip ${c === cat ? 'actif' : ''}" data-act="cat_construire" data-cat="${esc(c)}">${esc(tr(c))}</button>`).join('')}</div>
+    <div class="wf-menu-liste">${possibles.filter(d => d.categorie === cat).map(d => {
+      const c = coutBatiment(d, 1, m.mods, m.spe, m);
+      const exige = manqueProduit(S, d);
+      const ok = peutPayer(S, c) && !exige;
+      return `<div class="wf-menu-item ${ok ? '' : 'cher'}" title="${esc(d.desc)}">
+        <span class="wf-bat-ic">${ico(d.icone)}</span>
+        <div class="wf-ligne-corps"><b>${esc(d.nom)}</b><small>${cout(S, c)} · ${ico('clock')} ${duree(d.temps / m.bilan.vitesse / S.vitesse)}${d.produit ? ` · ${ico('box')} ${esc(nomObjet(S, d.produit))}` : ''}</small>${exige ? `<small class="neg">${esc(exige)}</small>` : ''}</div>
+        <button class="wf-btn petit" data-act="construire" data-case="${i}" data-bat="${d.id}" ${ok ? '' : 'disabled'}>Build</button>
+      </div>`;
+    }).join('')}</div>
+    ${verrous ? `<div class="wf-insp-ligne petit">${ico('scroll')} ${verrous} more buildings are unlocked by technologies (Research).</div>` : ''}</div>`;
+}
+
+function menuProduction(S, i) {
+  const m = S.moi;
+  const b = S.carte.bat[i];
+  const unites = S.defs.unites.filter(u => u.batiment === b && (!u.tech || aTech(S, u.tech)));
+  const file = m.productions.filter(p => p.case === i);
+  return `<div class="wf-menu-titre">${ico('person-military-rifle')} Produce</div>
+    ${file.length ? `<div class="wf-insp-ligne petit">${ico('list-check')} In production: ${file.map(p => `${p.qte} × ${esc(uniDef(S, p.unite)?.nom)}`).join(', ')}</div>` : ''}
+    <div class="wf-menu-liste">${parFamille(S, unites).map(([fam, l]) => (unites.length > 8 ? `<h4 class="wf-fam">${esc(fam)}</h4>` : '') + l.map(u => {
+      const c = coutUnite(u, 1, m.mods, m.spe);
+      const exige = manqueProduit(S, u);
+      return `<div class="wf-menu-item ${exige ? 'cher' : ''}" title="${esc(u.desc)}">
+        <span class="wf-bat-ic">${ico(u.icone)}</span>
+        <div class="wf-ligne-corps"><b>${esc(u.nom)}</b><small>${cout(S, c)}${u.produit ? ` + 1 ${esc(nomObjet(S, u.produit).toLowerCase())} (${fmt(Math.floor(possede(S, u.produit)))} in stock)` : ''} / unit</small>${exige ? `<small class="neg">${esc(exige)}</small>` : ''}</div>
+        <input type="number" min="1" max="50" value="1" id="qc-${u.id}" data-garder class="wf-qte">
+        <button class="wf-btn petit" data-act="produire" data-case="${i}" data-unite="${u.id}" data-champ="qc-${u.id}" ${exige ? 'disabled' : ''}>${ico('plus')}</button>
+      </div>`;
+    }).join('')).join('') || '<div class="wf-insp-ligne petit">No unit available: do some research.</div>'}</div>
+    ${b === 'silo' ? blocArsenal(S, i) : ''}`;
+}
+
+// Missiles prets dans ce silo, tirables directement d'ici (avant, il
+// fallait trouver et selectionner l'arsenal sur la carte).
+function blocArsenal(S, i) {
+  const m = S.moi;
+  const lignes = [];
+  for (const [id, n] of Object.entries(m.materiel || {})) {
+    const u = uniDef(S, id);
+    if (!u || !n || u.domaine !== 'missile') continue;
+    lignes.push(`<div class="wf-menu-item" title="${esc(u.desc)}">
+        <span class="wf-bat-ic">${ico(u.icone)}</span>
+        <div class="wf-ligne-corps"><b>${esc(u.nom)}</b><small>${n} in stock · range ${u.portee > 900 ? 'unlimited' : u.portee + ' tiles'}</small></div>
+      </div>`);
+  }
+  // Armes non conventionnelles (antimatière, trou noir, générateur de point zéro) : en stock, tirées depuis ce silo.
+  for (const o of ['bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero']) {
+    const n = possede(S, o);
+    if (n < 1) continue;
+    const ic = o === 'bombe_trou_noir' ? 'circle' : o === 'generateur_point_zero' ? 'mountain' : 'explosion';
+    lignes.push(`<div class="wf-menu-item" title="Unconventional weapon · unlimited range">
+      <span class="wf-bat-ic">${ico(ic)}</span>
+      <div class="wf-ligne-corps"><b>${esc(nomObjet(S, o))}</b><small>${fmt(n)} in stock · unlimited range</small></div>
+      <button class="wf-btn petit danger" data-act="ordre_special" data-objet="${o}">${ico('crosshairs')} Launch</button>
+    </div>`);
+  }
+  const verrous = S.defs.unites.filter(u => u.batiment === 'silo' && u.tech && !aTech(S, u.tech))
+    .map(u => `${esc(u.nom)}: research “${esc(nomTech(S, u.tech))}”`);
+  return `<div class="wf-menu-titre">${ico('rocket')} Missiles in stock</div>
+    <div class="wf-menu-liste">${lignes.join('') || '<div class="wf-insp-ligne petit">No missile ready: produce some above, they will appear here once finished.</div>'}</div>
+    <div class="wf-insp-ligne petit">${ico('circle-info')} To fire: click a tile of a country <b>at war</b> with you, then “Strikes”.</div>
+    ${verrous.length ? `<div class="wf-insp-ligne petit">${ico('lock')} ${verrous.join(' · ')}</div>` : ''}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Armees
+// ══════════════════════════════════════════════════════════════════
+export function statutArmee(S, a) {
+  if (a.assaut != null) return { t: 'In combat', c: 'rouge', i: 'burst' };
+  if (a.bombarde != null) return { t: 'Bombarding', c: 'orange', i: 'bomb' };
+  if (a.chemin && a.chemin.length) return { t: `Moving (${a.chemin.length} tiles)`, c: 'bleu', i: 'route' };
+  if (a.dom === 'air') return { t: 'At base', c: '', i: 'plane-departure' };
+  if (a.dom === 'missile') return { t: 'In silo', c: '', i: 'rocket' };
+  return { t: 'In position', c: '', i: 'flag' };
+}
+
+// Soldats d'equipage par unite de materiel (memes valeurs que armee.rs).
+const famille = (S, id) => S.defs.familles?.[id] || id;
+const NOMS_FAMILLES = { infanterie: 'Elite troops', forces_speciales: 'Elite troops', exosoldat: 'Elite troops', androide: 'Elite troops', blinde_leger: 'Light armour', char: 'Tanks', artillerie: 'Artillery',
+  dca_mobile: 'Anti-air', chasseur: 'Fighters', chasseur_furtif: 'Stealth fighters', helicoptere: 'Helicopters', bombardier: 'Bombers', drone: 'Drones', fregate: 'Frigates', destroyer: 'Destroyers', sous_marin: 'Submarines', porte_avions: 'Aircraft carriers' };
+/** Regroupe des unites par famille : [[nom, unites], ...]. */
+function parFamille(S, l, u = x => x) {
+  const g = new Map();
+  for (const x of l) {
+    const d = u(x);
+    const cl = (S.defs.missiles || []).find(k => k.id === d.id)?.classe;
+    const nom = d.domaine === 'lanceur' ? 'Mobile launchers' : cl ? 'Missiles: ' + (CLASSES_MISSILES.find(k => k[0] === cl)?.[1].toLowerCase() || cl) : NOMS_FAMILLES[famille(S, d.id)] || 'Others';
+    if (!g.has(nom)) g.set(nom, []);
+    g.get(nom).push(x);
+  }
+  return [...g];
+}
+const EQUIPAGE = { infanterie: 10, forces_speciales: 5, exosoldat: 2, blinde_leger: 4, char: 4, dca_mobile: 4, bombardier: 4, artillerie: 6,
+  chasseur: 1, chasseur_furtif: 1, helicoptere: 2, fregate: 40, sous_marin: 40, destroyer: 80, porte_avions: 300 };
+
+// ══════════════════════════════════════════════════════════════════
+// Batailles (bataille.rs) : fenetre en direct et reglages
+// ══════════════════════════════════════════════════════════════════
+const nb2 = x => (Math.round(x * 100) / 100).toFixed(2);
+
+/** Fronts ou se bat le joueur (offensives contre une nation, dans les deux sens). */
+export function batailles(S) {
+  const m = S.moi;
+  if (!m) return [];
+  return (S.attaques || []).filter(a => a.cible != null && !a.bateau && (a.de === m.id || a.cible === m.id));
+}
+
+/** Petite courbe du rapport de forces (part de l'attaquant, 0 a 1). */
+function courbeRapport(serie, ca, cd) {
+  if (!serie || serie.length < 2) return '';
+  const w = 300, h = 34;
+  const pts = serie.map((v, k) => `${(k / (serie.length - 1) * w).toFixed(1)},${((1 - v) * h).toFixed(1)}`).join(' ');
+  return `<svg class="wf-bataille-courbe" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="${w}" height="${h}" fill="${cd}" opacity=".18"/><polygon points="0,${h} ${pts} ${w},${h}" fill="${ca}" opacity=".35"/>
+    <polyline points="${pts}" fill="none" stroke="${ca}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    <line x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}" stroke="currentColor" stroke-dasharray="3 3" opacity=".35"/></svg>`;
+}
+
+export function fenetreBataille(S) {
+  const m = S.moi;
+  const liste = batailles(S);
+  const a = liste.find(x => x.id === S.bataille);
+  if (!m || !a) return '';
+  const att = a.de === m.id;
+  const pa = S.pays.get(a.de), pd = S.pays.get(a.cible);
+  const [sa, sd, fa, fd, terrain] = a.forces || [0, 0, 1, 1, 1];
+  const part = sa + sd > 0 ? sa / (sa + sd) : 0.5;
+  const ca = pa?.couleur || '#ef4444', cd = pd?.couleur || '#3b82f6';
+  const etat = a.posture_att === 1 && a.posture_def === 0 ? 'Both sides are holding their positions'
+    : part > 0.5 && a.posture_att === 0 ? `${esc(pa?.nom || '?')} is advancing`
+    : part < 0.5 && a.posture_def === 1 ? `${esc(pd?.nom || '?')} is counter-attacking`
+    : 'The front is holding';
+  const camp = (p, cote, soldats, mult, posture, pertes) => `<div class="wf-bataille-camp">
+      <div class="wf-bataille-nom">${drapeau(p, 22)}<b>${esc(p?.nom || '?')}</b></div>
+      <small>${cote}</small>
+      <div class="wf-bataille-n">${fmt(soldats)}</div><small>soldiers engaged</small>
+      <div class="wf-bataille-l">${ico('crosshairs')} strength × ${nb2(mult)}</div>
+      <div class="wf-bataille-l">${ico(posture[0])} ${posture[1]}</div>
+      <div class="wf-bataille-l neg">${ico('cross')} ${fmt(pertes)} dead</div>
+    </div>`;
+  const postureA = a.posture_att === 0 ? ['hand-fist', 'Attack'] : ['shield-halved', 'Hold positions'];
+  const postureD = a.posture_def === 1 ? ['hand-fist', 'Counter-attack'] : ['shield-halved', 'Hold positions'];
+
+  // ── Ordres de mon camp ──
+  const mesMat = Object.entries(m.materiel || {}).map(([t, n]) => ({ u: uniDef(S, t), n })).filter(x => x.u && (x.u.domaine === 'terre' || x.u.domaine === 'air') && x.n > 0);
+  const ailleurs = {};
+  for (const x of liste) if (x.id !== a.id && x.mat) for (const [t, n] of Object.entries(x.mat)) ailleurs[t] = (ailleurs[t] || 0) + n;
+  const choix = S.bataillesMat?.[a.id];
+  const posture = att
+    ? `<div class="wf-segment plein"><button class="${a.posture_att === 0 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="attaque" data-id="${a.id}">${ico('hand-fist')} Attack</button>
+       <button class="${a.posture_att === 1 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="tenir" data-id="${a.id}">${ico('shield-halved')} Hold</button></div>`
+    : `<div class="wf-segment plein"><button class="${a.posture_def === 0 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="tenir" data-id="${a.id}">${ico('shield-halved')} Hold</button>
+       <button class="${a.posture_def === 1 ? 'actif' : ''}" data-act="front" data-op="posture" data-posture="contre" data-id="${a.id}">${ico('hand-fist')} Counter-attack</button></div>`;
+  const auto = !att && (a.auto
+    ? `<p class="wf-aide">${ico('robot')} Automatic defence: ${Math.round((m.part_defense ?? 0.5) * 100)} % of your reserve, split between the fronts${m.front_prioritaire === a.id ? ' (priority front: ×3)' : ''}.</p>`
+    : `<p class="wf-aide">${ico('hand')} You are commanding this front by hand. <button class="wf-lien" data-act="front" data-op="auto" data-id="${a.id}">Back to automatic</button></p>`);
+  const matTxt = a.mat ? Object.entries(a.mat).filter(([, n]) => n > 0).map(([t, n]) => `${fmt(n)} ${esc((uniDef(S, t)?.nom || t).toLowerCase())}`).join(', ') || 'none' : null;
+  const matBloc = choix ? `<div class="wf-bataille-mat">${mesMat.map(x => {
+      const libre = Math.max(0, x.n - (ailleurs[x.u.id] || 0));
+      const v = a.mat?.[x.u.id] ?? 0;
+      return `<label><span>${ico(x.u.icone)} ${esc(x.u.nom)} <small>(${fmt(libre)} avail.)</small></span><input type="number" min="0" max="${libre}" step="1" value="${Math.min(v, libre)}" id="mat-${a.id}-${x.u.id}" data-garder data-mat="${x.u.id}"></label>`;
+    }).join('') || '<p class="wf-aide">No land or air equipment. Produce some in your military buildings.</p>'}
+      <div class="wf-bataille-boutons"><button class="wf-btn petit" data-act="front_materiel" data-id="${a.id}">${ico('check')} Engage</button>
+      <button class="wf-btn petit secondaire" data-act="front" data-op="materiel" data-id="${a.id}">Automatic</button>
+      <button class="wf-btn petit secondaire" data-act="front_mat_choix" data-id="${a.id}">Close</button></div></div>`
+    : `<p class="wf-aide">${ico('truck-monster')} Equipment: ${matTxt ? esc(matTxt) : 'assigned automatically'} <button class="wf-lien" data-act="front_mat_choix" data-id="${a.id}">choose</button></p>`;
+  const engages = att ? a.troupes : a.defense;
+  return `<div class="wf-bataille-tete">${ico('explosion')}<b>Battle</b><span>${duree(Math.max(0, Date.now() / 1000 - a.debut))}</span>
+      <span class="wf-espace"></span>
+      ${liste.length > 1 ? `<button class="wf-btn-ic" data-act="bataille_suivante" title="Next battle (${liste.length})">${ico('arrow-right-arrow-left')}</button>` : ''}
+      <button class="wf-btn-ic" data-act="voir" data-case="${a.front ?? a.vise}" title="See the front">${ico('location-crosshairs')}</button>
+      <button class="wf-btn-ic" data-act="bataille_fermer" title="Close">${ico('xmark')}</button></div>
+    <div class="wf-bataille-camps">
+      ${camp(pa, 'Attacker', a.troupes, fa, postureA, a.pertes_att)}
+      <div class="wf-bataille-vs">${ico('explosion')}</div>
+      ${camp(pd, 'Defender', a.defense, fd, postureD, a.pertes_def)}
+    </div>
+    <div class="wf-bataille-rapport"><div style="width:${(part * 100).toFixed(1)}%;background:${esc(ca)}"></div><div style="flex:1;background:${esc(cd)}"></div></div>
+    <div class="wf-bataille-etat"><b>${etat}</b><span>${Math.round(part * 100)} % / ${Math.round((1 - part) * 100)} %</span></div>
+    ${courbeRapport(a.serie, ca, cd)}
+    <div class="wf-bataille-front">${ico('flag')} ${a.prises} tile${a.prises > 1 ? 's' : ''} taken${a.reprises ? ` · ${a.reprises} retaken` : ''} · terrain at the front: defence × ${nb2(terrain)}</div>
+    <div class="wf-bataille-ordres">
+      ${posture}
+      <div class="wf-form ligne"><input type="number" id="front-n-${a.id}" data-garder min="1" step="50" value="${Math.max(50, Math.round((m.troupes || 0) * 0.25 / 50) * 50)}">
+        <button class="wf-btn petit" data-act="front_n" data-op="renfort" data-id="${a.id}" title="From your reserve (${fmt(m.troupes)})">${ico('plus')} Send</button>
+        <button class="wf-btn petit secondaire" data-act="front_n" data-op="retrait" data-id="${a.id}" ${engages < 1 ? 'disabled' : ''}>${ico('minus')} Withdraw</button></div>
+      ${auto || ''}
+      ${!att ? `<label class="wf-case-a-cocher"><input type="checkbox" data-act="front" data-op="priorite" data-id="${a.id}" ${m.front_prioritaire === a.id ? 'checked' : ''}> Priority front (gets the most reinforcements)</label>` : ''}
+      ${matBloc}
+    </div>`;
+}
+
+// Arsenal : missiles par classe, intercepteurs, lanceurs mobiles (missiles.rs).
+function blocMissiles(S, missiles) {
+  const m = S.moi;
+  const stock = id => (m.materiel || {})[id] || 0;
+  const total = missiles.filter(x => misDef(S, x.u.id)?.classe !== 'intercepteur').reduce((a, x) => a + x.n, 0);
+  const inter = missiles.filter(x => misDef(S, x.u.id)?.classe === 'intercepteur').reduce((a, x) => a + x.n, 0);
+  const classes = CLASSES_MISSILES.map(([c, nom, aide]) => {
+    const liste = (S.defs.missiles || []).filter(d => d.classe === c).map(d => ({ d, u: uniDef(S, d.id) })).filter(x => x.u);
+    const lignes = liste.map(({ d, u }) => {
+      const n = stock(u.id);
+      const verrou = u.tech && !aTech(S, u.tech);
+      const b = batDef(S, u.batiment);
+      return `<div class="wf-mis ${n ? 'possede' : ''} ${verrou ? 'verrou' : ''}" title="${esc(u.desc)}">
+        <span class="wf-mis-nom">${ico(verrou ? 'lock' : u.icone)} ${esc(u.nom)}</span>
+        <b>${n ? '× ' + fmt(n) : '–'}</b>
+        <small>${c === 'intercepteur' ? `protects ${u.portee > 900 ? 'the whole country' : u.portee + ' tiles'}` : `range ${u.portee > 900 ? '∞' : u.portee}`} · ${esc(nomsLanceurs(d))}${d.nucleaire ? ' · nuclear possible' : ''}</small>
+        <small>${verrou ? 'Technology: ' + esc(nomTech(S, u.tech)) : `${cout(S, coutUnite(u, 1, m.mods, m.spe))} · ${esc(b?.nom || u.batiment)}`}</small>
+      </div>`;
+    }).join('');
+    return `<div class="wf-mis-classe"><h4>${esc(nom)} <small>${esc(aide)}</small></h4>${lignes}</div>`;
+  }).join('');
+  // Lanceurs mobiles : en reserve et deployes.
+  const mobiles = (S.defs.mobiles || []).map(([id, delai]) => ({ u: uniDef(S, id), n: stock(id), delai })).filter(x => x.u);
+  const deployes = m.lanceurs || [];
+  return `${titre('Missiles', 'rocket', `<small>${fmt(total)} missiles · ${fmt(inter)} interceptors</small>`)}
+  <p class="wf-aide">Each missile has its launchers, as in real life: silo, coastal battery, ship or submarine (from a shipyard), aircraft (from an air base) or a mobile launcher to deploy. To fire: click an enemy tile, “Strikes”, then choose the warhead. The nearest launcher in range fires.</p>
+  <div class="wf-mis-liste">${classes}</div>
+  ${titre('Mobile launchers', 'truck-moving', `<small>${deployes.length} deployed</small>`)}
+  <p class="wf-aide">Produced at the armour factory. Click one of your tiles › “Deploy a launcher”: it takes a few minutes to set up before it can fire. A tile that is lost or hit destroys the launcher.</p>
+  <div class="wf-liste">${mobiles.map(x => `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(x.u.icone)}</span><div class="wf-ligne-corps">
+      <div class="wf-ligne-titre">${esc(x.u.nom)} <b>× ${fmt(x.n)}</b> <small>in reserve</small></div>
+      <div class="wf-ligne-sous">${esc(x.u.desc)}</div></div></div>`).join('')}
+    ${deployes.map(l => {
+      const u = uniDef(S, l.genre);
+      const reste = Math.max(0, l.pret - (S.temps || 0)) / (S.vitesse || 1);
+      return `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(reste > 0 ? 'screwdriver-wrench' : 'crosshairs')}</span><div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${esc(u?.nom || l.genre)} · ${reste > 0 ? `setting up (${duree(reste)})` : 'ready to fire'}</div>
+        <div class="wf-ligne-sous"><button class="wf-lien" data-act="voir" data-case="${l.case}">Show on the map</button> · <button class="wf-lien" data-act="replier" data-id="${l.id}">Pack up</button></div></div></div>`;
+    }).join('')}</div>`;
+}
+
+// Niveau des soldats, entrainement et unites specialisees (entrainement.rs).
+function blocEntrainement(S) {
+  const m = S.moi;
+  const b = m.bilan;
+  const niveaux = S.defs.niveaux || ['Recruit', 'Regular', 'Veteran', 'Elite'];
+  const xp = Math.max(0, Math.min(3, m.experience ?? 0.6));
+  const nom = niveaux[Math.min(3, Math.floor(xp + 0.25))];
+  const plafond = Math.min(2.4, 1.5 + 0.1 * ((b.niv || {}).caserne || 0) + (aTech(S, 'mil_ecoles') ? 0.2 : 0));
+  const force = 0.85 + 0.2 * xp;
+  const soldats = b.soldats || m.troupes;
+  const progs = S.defs.programmes || [];
+  const qualifs = S.defs.qualifs || [];
+  const formes = m.qualifs || {};
+  const enCours = m.qualif_formation || [];
+  const libres = Math.max(0, Math.floor(soldats - Object.values(formes).reduce((a, x) => a + x, 0) - enCours.reduce((a, l) => a + l[1], 0)));
+  return `${titre('Training', 'medal', `<small>${esc(nom)} · strength × ${force.toFixed(2)}</small>`)}
+  <p class="wf-aide">The average level of your soldiers (recruit, regular, veteran, elite) multiplies their strength. It rises with a training programme (paid every minute) up to the cap of your barracks, then only in combat. New recruits bring it down.</p>
+  <div class="wf-niveaux">${niveaux.map((n, k) => `<span class="${xp + 0.25 >= k ? 'atteint' : ''} ${k <= plafond + 0.25 ? '' : 'combat'}">${esc(n)}</span>`).join('')}</div>
+  ${barre(xp / 3)}
+  <p class="wf-note">Level ${xp.toFixed(2)} / 3 · training cap: ${plafond.toFixed(1)} (barracks${aTech(S, 'mil_ecoles') ? ', schools' : ''}) · elite is earned in combat.</p>
+  <div class="wf-onglets petits">${progs.map((p, k) => {
+    const cout = p[1] * soldats / 1000;
+    return `<button class="${(m.entrainement || 0) === k ? 'actif' : ''}" data-act="entrainement" data-n="${k}">${esc(p[0])}${k ? ` <small>${fmt(cout, 1)} ${ico('coins')}/min</small>` : ''}</button>`;
+  }).join('')}</div>
+  ${titre('Specialised units', 'graduation-cap', `<small>${fmt(libres)} unqualified soldiers</small>`)}
+  <div class="wf-liste">${qualifs.map(q => {
+    const verrou = q.tech && !aTech(S, q.tech);
+    const n = formes[q.id] || 0;
+    const lots = enCours.filter(l => l[0] === q.id);
+    const fin = lots.length ? Math.max(0, Math.min(...lots.map(l => l[2])) - (S.temps || 0)) : 0;
+    return `<div class="wf-ligne ${verrou ? 'verrou' : ''}"><span class="wf-ligne-ic">${ico(verrou ? 'lock' : q.icone)}</span>
+      <div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(q.nom)} <b>× ${fmt(n)}</b>${lots.length ? ` <small>+ ${fmt(lots.reduce((a, l) => a + l[1], 0))} in training (${duree(fin)})</small>` : ''}</div>
+      <div class="wf-ligne-sous">${esc(q.desc)}</div>
+      ${verrou ? `<div class="wf-raison">Technology: ${esc(nomTech(S, q.tech))}</div>` : `<div class="wf-unite-pied">${fmt(q.cout)} ${ico('coins')} per soldier · 20 min
+        <span class="wf-espace"></span>
+        <input type="number" min="10" step="10" value="100" id="qual-${q.id}" data-garder class="wf-qte">
+        <button class="wf-btn petit" data-act="former_qualif" data-id="${q.id}">${ico('plus')} Train</button></div>`}</div></div>`;
+  }).join('')}</div>`;
+}
+
+function blocDefense(S) {
+  const m = S.moi;
+  const part = Math.round((m.part_defense ?? 0.5) * 100);
+  const liste = batailles(S);
+  return `${titre('Defence and battles', 'explosion', `<small>${liste.length} in progress</small>`)}
+  <p class="wf-aide">When you are attacked, part of your reserve goes to defend automatically, <b>even when you are offline</b>. When online, open a battle to choose your soldiers, your equipment and your stance.</p>
+  <div class="wf-form">
+    <label>Automatic defence: <b id="def-part-val">${part} %</b> of the reserve
+      <input type="range" id="def-part" data-garder min="0" max="100" step="5" value="${part}"></label>
+    <button class="wf-btn petit" data-act="defense_part">${ico('check')} Apply</button>
+  </div>
+  <div class="wf-liste">${liste.map(a => {
+    const att = a.de === m.id;
+    const autre = S.pays.get(att ? a.cible : a.de);
+    const [sa, sd] = a.forces || [0, 0];
+    const part = sa + sd > 0 ? sa / (sa + sd) : 0.5;
+    const moi = att ? part : 1 - part;
+    return `<div class="wf-ligne cliquable" data-act="bataille_ouvrir" data-id="${a.id}">
+      <span class="wf-ligne-ic">${ico(att ? 'hand-fist' : 'shield-halved')}</span>
+      <div class="wf-ligne-corps"><div class="wf-ligne-titre">${att ? 'Offensive against' : 'Defence against'} ${esc(autre?.nom || '?')}</div>
+      <div class="wf-ligne-sous">${fmt(att ? a.troupes : a.defense)} of your soldiers against ${fmt(att ? a.defense : a.troupes)} · ratio ${Math.round(moi * 100)} %</div>
+      ${barre(moi, moi < 0.5 ? 'rouge' : '')}</div></div>`;
+  }).join('') || vide('No battle in progress.', 'dove')}</div>`;
+}
+
+function panneauArmee(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation first.', 'flag');
+  const totaux = m.bilan.unites;
+  const entretien = S.defs.unites.reduce((acc, u) => {
+    const n = totaux[u.id] || 0;
+    const k = 1 - 0.04 * (m.mods.logistique || 0);
+    acc[0] += u.entretien[0] * n * k; acc[1] += u.entretien[1] * n * k; acc[2] += u.entretien[2] * n * k;
+    return acc;
+  }, [0, 0, 0]);
+
+  // Batiments de production
+  const producteurs = [];
+  for (let k = 0; k < S.g.n; k++) {
+    const b = S.carte.bat[k];
+    if (S.carte.proprio[k] === m.id && b && S.defs.unites.some(u => u.batiment === b)) producteurs.push(k);
+  }
+  let prod = S.prodCase;
+  if (prod == null || !producteurs.includes(prod)) prod = producteurs[0];
+  let blocProd = vide('Build a barracks to train your first troops.', 'person-military-rifle');
+  if (prod != null) {
+    const b = S.carte.bat[prod];
+    const unites = S.defs.unites.filter(u => u.batiment === b);
+    blocProd = `<div class="wf-onglets petits">${producteurs.map(k => {
+      const d = batDef(S, S.carte.bat[k]);
+      return `<button class="${k === prod ? 'actif' : ''}" data-act="prod_case" data-case="${k}">${ico(d.icone)} ${esc(d.nom)} <small>lvl ${S.carte.niv[k]}</small></button>`;
+    }).join('')}</div>
+    <div class="wf-unites">${parFamille(S, unites).map(([fam, l]) => `<h4 class="wf-fam">${esc(fam)}</h4>` + l.map(u => {
+      const verrou = u.tech && !aTech(S, u.tech);
+      const c = coutUnite(u, 1, m.mods, m.spe);
+      const temps = u.temps / (1 + 0.25 * (S.carte.niv[prod] - 1)) / (1 + (m.bilan.vitesse - 1) * 0.5) / (1 + 0.07 * (m.mods.robotique || 0)) / S.vitesse;
+      return `<div class="wf-unite ${verrou ? 'verrou' : ''}">
+        <div class="wf-unite-tete"><span class="wf-bat-ic">${ico(verrou ? 'lock' : u.icone)}</span><div><h4>${esc(u.nom)}</h4><p>${esc(u.desc)}</p></div></div>
+        <div class="wf-unite-stats">
+          <span title="Ground attack">${ico('crosshairs')}${u.att_sol}</span>
+          <span title="Air attack">${ico('jet-fighter')}${u.att_air}</span>
+          <span title="Naval attack">${ico('ship')}${u.att_mer}</span>
+          <span title="Defence">${ico('shield-halved')}${u.defense}</span>
+          <span title="Hit points">${ico('heart')}${u.pv}</span>
+          <span title="Speed (tiles/min)">${ico('gauge-high')}${u.vitesse}</span>
+          ${u.portee ? `<span title="Range (tiles)">${ico('bullseye')}${u.portee > 900 ? '∞' : u.portee}</span>` : ''}
+          ${u.furtif ? `<span title="Stealth">${ico('eye-slash')}</span>` : ''}
+        </div>
+        ${verrou ? `<div class="wf-raison">Technology: ${esc(nomTech(S, u.tech))}</div>` : `
+        <div class="wf-unite-pied">${cout(S, c)} <small>${ico('clock')} ${duree(temps)}/u</small>
+          <span class="wf-espace"></span>
+          <input type="number" min="1" max="50" value="1" id="qte-${u.id}" data-garder class="wf-qte">
+          <button class="wf-btn petit" data-act="produire" data-case="${prod}" data-unite="${u.id}">${ico('plus')} Produce</button>
+        </div>`}
+      </div>`;
+    }).join('')).join('')}</div>`;
+  }
+
+  // Une seule armee : les soldats et leur materiel (armee.rs).
+  const b = m.bilan;
+  const materiel = Object.entries(m.materiel || {}).filter(([, n]) => n > 0).map(([id, n]) => ({ u: uniDef(S, id), n })).filter(x => x.u);
+  const avions = materiel.filter(x => x.u.domaine === 'air').reduce((a, x) => a + x.n, 0);
+  const navires = materiel.filter(x => x.u.domaine === 'mer').reduce((a, x) => a + x.n, 0);
+  const missiles = materiel.filter(x => x.u.domaine === 'missile');
+  const ligneMat = x => `<div class="wf-ligne"><span class="wf-ligne-ic">${ico(x.u.icone)}</span><div class="wf-ligne-corps">
+      <div class="wf-ligne-titre">${esc(x.u.nom)} <b>× ${fmt(x.n)}</b></div>
+      <div class="wf-ligne-sous">${x.u.domaine === 'missile' ? `range ${x.u.portee > 900 ? 'unlimited' : x.u.portee + ' tiles'}` : `attack ${x.u.att_sol} · defence ${x.u.defense}`}${EQUIPAGE[famille(S, x.u.id)] ? ` · crew of ${EQUIPAGE[famille(S, x.u.id)]} soldiers` : ''}</div></div></div>`;
+  return `
+  ${titre('Your army', 'shield-halved', `<small>Upkeep: ${fmt(entretien[0] + 6 * entretien[2], 1)} ${ico('coins')} /min</small>`)}
+  <p class="wf-note">${ico('circle-info')} A single army: your <b>soldiers</b> (inhabitants trained at the barracks) and their <b>equipment</b>. Equipment (tanks, artillery, aircraft, ships) multiplies the strength of your soldiers in attack and defence, as long as you have enough soldiers to crew it.</p>
+  <div class="wf-stats">
+    <div class="wf-stat">${ico('person-military-rifle')}<b>${fmt(m.troupes)} / ${fmt(b.troupes_max)}</b><span>Soldiers ready${b.recrues >= 1 ? ` · ${fmt(b.recrues)} in training` : ''}</span>${barre(m.troupes / Math.max(1, b.troupes_max))}</div>
+    <div class="wf-stat">${ico('crosshairs')}<b>× ${(b.mult_attaque || 1).toFixed(2)}</b><span>Attack strength</span></div>
+    <div class="wf-stat">${ico('shield-halved')}<b>× ${(b.mult_defense || 1).toFixed(2)}</b><span>Defence strength</span></div>
+    <div class="wf-stat ${(b.equipe ?? 1) < 1 ? 'alerte' : ''}">${ico('users')}<b>${Math.round((b.equipe ?? 1) * 100)} %</b><span>Crewed equipment · ${fmt(b.equipage || 0)} soldiers needed</span>${barre(b.equipe ?? 1, (b.equipe ?? 1) < 1 ? 'rouge' : '')}</div>
+  </div>
+  ${(b.equipe ?? 1) < 1 ? `<div class="wf-avert">${ico('triangle-exclamation')} Not enough soldiers for all your equipment: recruit (Population) or it stays in the hangar.</div>` : ''}
+
+  ${titre('Equipment', 'truck-monster', `<small>${fmt(materiel.reduce((a, x) => a + x.n, 0))}</small>`)}
+  <div class="wf-liste">${materiel.filter(x => x.u.domaine !== 'missile' && x.u.domaine !== 'lanceur').map(ligneMat).join('') || vide('No equipment. Produce some in your military buildings (below) or buy some at the market.', 'truck-monster')}</div>
+  <p class="wf-note">${ico('jet-fighter')} <b>${avions} aircraft</b>: air raids from an air base (click a tile of a country at war with you, “Strikes”). ${ico('ship')} <b>${navires} ship${navires > 1 ? 's' : ''}</b>: +${Math.min(30, navires * 2)} tiles of landing range.</p>
+
+  ${blocMissiles(S, missiles)}
+
+  ${blocEntrainement(S)}
+
+  ${blocDefense(S)}
+
+  ${titre('Offensives', 'flag', `<small>${(S.attaques || []).filter(a => a.de === m.id).length}</small>`)}
+  <p class="wf-note">${ico('circle-info')} <b>Right-click a tile</b>: you send ${Math.round(S.ratio * 100)} % of your soldiers there (neutral land: your country grows; enemy at war: you invade it; distant coast: landing).</p>
+  <div class="wf-liste">${(S.attaques || []).filter(a => a.de === m.id || a.cible === m.id).map(a => {
+    const mienne = a.de === m.id;
+    const autre = mienne ? (a.cible != null ? S.pays.get(a.cible) : null) : S.pays.get(a.de);
+    const quoi = mienne ? (a.cible == null ? 'Expansion into neutral land' : `Offensive against ${esc(autre?.nom || '?')}`) : `${esc(autre?.nom || '?')} is invading you`;
+    return `<div class="wf-ligne cliquable" data-act="voir" data-case="${a.bateau ? a.bateau.case : a.vise}">
+      <span class="wf-ligne-ic">${ico(a.bateau ? 'ship' : mienne ? 'person-military-pointing' : 'triangle-exclamation')}</span>
+      <div class="wf-ligne-corps"><div class="wf-ligne-titre">${quoi}</div>
+      <div class="wf-ligne-sous">${fmt(a.troupes)} soldiers · ${a.prises} tiles taken${a.bateau ? ` · at sea, landing in ${duree(a.bateau.reste / S.vitesse)}` : ''}</div></div>
+      ${mienne && !a.bateau ? `<button class="wf-btn petit secondaire" data-act="rappeler" data-id="${a.id}">Recall</button>` : ''}
+    </div>`;
+  }).join('') || vide('No offensive. Right-click a neutral tile next to your country to expand.', 'map-location-dot')}</div>
+
+  ${titre('Military production', 'industry')}
+  ${blocProd}
+  ${titre('Orders in progress', 'list-check')}
+  ${listeProductions(S)}
+  ${S.missions.filter(x => x.proprio === m.id).length ? titre('Air missions in flight', 'jet-fighter') + `<div class="wf-liste">${S.missions.filter(x => x.proprio === m.id).map(x => `
+    <div class="wf-ligne"><span class="wf-ligne-ic">${ico('jet-fighter')}</span><div class="wf-ligne-corps">
+    <div class="wf-ligne-titre">${x.retour ? 'Returning to base' : 'Heading to target'}</div>
+    <div class="wf-ligne-sous">${composition(S, x.unites)}</div>${barre(x.progres)}</div>
+    <button class="wf-btn-ic" data-act="voir" data-case="${x.retour ? x.base : x.cible}">${ico('location-crosshairs')}</button></div>`).join('')}</div>` : ''}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Recherche
+// ══════════════════════════════════════════════════════════════════
+function panneauRecherche(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation first.', 'flag');
+  return corpsRecherche(S, S.brancheRecherche || 'militaire');
+}
+
+/** Cout du prochain niveau d'une recherche (technologie ou « am:<id> »). */
+export function coutRecherche(S, id) {
+  if (id.startsWith('am:')) {
+    const d = S.defs.ameliorations.find(a => a.id === id.slice(3));
+    const n = S.moi.amelio?.[d?.id] || 0;
+    return d && n < d.max ? coutAmelio(d, n) : null;
+  }
+  const t = S.defs.techs.find(x => x.id === id);
+  return t && !S.moi.techs.includes(id) ? t.cout : null;
+}
+
+/** Recherche d'une branche : grosses technologies puis ameliorations.
+ *  Aucun prerequis : tout se lance d'un clic. Sert aussi au menu du laboratoire. */
+export function corpsRecherche(S, branche, compact = false) {
+  const m = S.moi;
+  const rythme = m.bilan.recherche * S.vitesse;
+  const enFile = id => m.file_recherche.includes(id);
+  const actuelle = m.recherche;
+  const coutActuel = actuelle ? (coutRecherche(S, actuelle) || 1) : 0;
+  const etat = id => actuelle === id ? 'encours' : enFile(id) ? 'file' : 'dispo';
+  const couleurBranche = S.defs.branches.find(b => b.id === branche)?.couleur || 'var(--accent)';
+  const techs = S.defs.techs.filter(t => t.branche === branche);
+  const amelios = S.defs.ameliorations.filter(a => a.branche === branche);
+  const tete = `
+  <div class="wf-recherche-tete">
+    ${actuelle ? `<div class="wf-rech-actuelle">
+        <span class="wf-bat-ic">${ico(iconeRecherche(S, actuelle))}</span>
+        <div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(nomTech(S, actuelle))}</div>
+        <div class="wf-ligne-sous">${fmt(m.recherche_prog)} / ${fmt(coutActuel)} pts · ${actuelle === S.defs.tech_finale
+          ? `final project: at least ${duree(Math.max((m.recherche_debut || 0) + S.defs.duree_finale - Date.now() / 1000, rythme > 0 ? Math.max(0, coutActuel - m.recherche_prog) / rythme * 60 : 0))} left`
+          : rythme > 0 ? duree(Math.max(0, coutActuel - m.recherche_prog) / rythme * 60) : '∞'}</div>
+        ${barre(m.recherche_prog / coutActuel)}</div>
+        <button class="wf-btn-ic danger" data-act="annuler_recherche" data-tech="${actuelle}" title="Pause (points kept)">${ico('pause')}</button>
+      </div>` : `<div class="wf-info">${ico('flask')} No research in progress: points build up in reserve (${fmt(m.recherche_stock)} pts).</div>`}
+    <div class="wf-rech-info">${ico('flask')} ${signe(m.bilan.recherche)} pts/min · reserve ${fmt(m.recherche_stock)} pts</div>
+    ${m.file_recherche.length ? `<div class="wf-file">Queue: ${m.file_recherche.map(t => `<span class="wf-puce">${esc(nomTech(S, t))}<button data-act="annuler_recherche" data-tech="${t}" title="Remove">${ico('xmark')}</button></span>`).join('')}</div>` : ''}
+  </div>
+  <div class="wf-onglets">${S.defs.branches.map(b => `<button class="${b.id === branche ? 'actif' : ''}" style="--bc:${b.couleur}" data-act="branche" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>`;
+  const connue = id => m.techs.includes(id) || actuelle === id || enFile(id);
+  const finale = S.defs.tech_finale;
+  const verrouillee = t => !m.techs.includes(t.id) && (t.id === finale ? S.defs.techs.some(x => x.id !== finale && !m.techs.includes(x.id)) : t.prereq.some(q => !connue(q)));
+  const cartesTech = techs.map(t => {
+    const acquise = m.techs.includes(t.id);
+    const st = acquise ? 'acquise' : verrouillee(t) ? 'verrou' : etat(t.id);
+    return `<div class="wf-tech ${st}" ${st === 'dispo' ? `data-act="rechercher" data-tech="${t.id}"` : ''} title="${esc(t.desc)}">
+      <div class="wf-tech-tete">${ico(acquise ? 'circle-check' : st === 'verrou' ? 'lock' : t.icone)}<b>${esc(t.nom)}</b></div>
+      ${compact ? '' : `<p>${esc(t.desc)}</p>`}
+      <div class="wf-tech-pied">
+        ${acquise ? '<span>Acquired</span>' : `<span>${ico('flask')} ${fmt(t.cout)}</span>`}
+        ${st === 'encours' ? barre(m.recherche_prog / t.cout) : ''}
+        ${st === 'file' ? '<span class="wf-puce">Queued</span>' : ''}
+      </div>
+    </div>`;
+  }).join('');
+  const lignesAmelio = amelios.map(a => {
+    const id = 'am:' + a.id, n = m.amelio?.[a.id] || 0, c = coutRecherche(S, id), st = etat(id);
+    return `<div class="wf-amelio ${st} ${c == null ? 'max' : ''}" ${c != null && st === 'dispo' ? `data-act="rechercher" data-tech="${id}"` : ''} title="${esc(a.desc)} per level">
+      <span class="wf-bat-ic">${ico(a.icone)}</span>
+      <div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${esc(a.nom)} <small>lvl ${n} / ${a.max}</small></div>
+        <div class="wf-ligne-sous">${esc(a.desc)} per level${n ? ` · currently ${esc(effetTotal(a, n))}` : ''}</div>
+        <div class="wf-niveaux">${Array.from({ length: a.max }, (_, k) => `<i class="${k < n ? 'plein' : ''}"></i>`).join('')}</div>
+      </div>
+      <span class="wf-amelio-cout">${c == null ? 'Max' : st === 'encours' ? 'In progress' : st === 'file' ? 'Queued' : `${ico('flask')} ${fmt(c)}`}</span>
+    </div>`;
+  }).join('');
+  return `${tete}
+  <h3 class="wf-rech-titre">${ico('star')} Major technologies</h3>
+  ${compact ? `<div class="wf-tech-grille" style="--bc:${couleurBranche}">${cartesTech || vide('No technology in this branch.', 'flask')}</div>`
+    : arbreTechs(S, techs, couleurBranche, { etat, verrouillee, actuelle })}
+  <h3 class="wf-rech-titre">${ico('arrow-trend-up')} Upgrades</h3>
+  <div class="wf-liste" style="--bc:${couleurBranche}">${lignesAmelio}</div>
+  ${compact ? '' : `<p class="wf-note">${ico('circle-info')} Click an available technology to research it: if research is already in progress, it joins the queue. A locked technology first needs those that lead to it (they can be in the queue).</p>`}`;
+}
+
+/** Arbre d'une branche : une colonne par niveau, liens courbes vers les
+ *  technologies qui en dependent, etats bien visibles. */
+function arbreTechs(S, techs, couleur, { etat, verrouillee, actuelle }) {
+  const m = S.moi;
+  if (!techs.length) return vide('No technology in this branch.', 'flask');
+  const W0 = 160, H0 = 72, GX = 44, GY = 16, PAD = 16, ENTETE = 26;
+  const rangs = [...new Set(techs.map(t => t.rang))].sort((a, b) => a - b);
+  const ici = new Map(techs.map(t => [t.id, t]));
+  const pos = new Map();
+  // Colonne par colonne, chaque technologie se place pres de ses prerequis
+  // (moyenne de leurs lignes) pour limiter les croisements.
+  rangs.forEach((r, col) => {
+    const colonne = techs.filter(t => t.rang === r).map((t, k) => {
+      const lignes = t.prereq.filter(q => pos.has(q)).map(q => pos.get(q).ligne);
+      return { t, cle: lignes.length ? lignes.reduce((a, b) => a + b, 0) / lignes.length : k };
+    }).sort((a, b) => a.cle - b.cle);
+    const prises = new Set();
+    colonne.forEach(({ t, cle }) => {
+      let l = Math.max(0, Math.round(cle));
+      while (prises.has(l)) l++;
+      prises.add(l);
+      pos.set(t.id, { col, ligne: l });
+    });
+  });
+  const lignesMax = Math.max(...[...pos.values()].map(p => p.ligne)) + 1;
+  const X = p => PAD + p.col * (W0 + GX), Y = p => PAD + ENTETE + p.ligne * (H0 + GY);
+  const W = PAD * 2 + rangs.length * W0 + (rangs.length - 1) * GX, H = PAD * 2 + ENTETE + lignesMax * H0 + (lignesMax - 1) * GY;
+  const liens = [];
+  for (const t of techs) {
+    const b = pos.get(t.id);
+    for (const q of t.prereq) {
+      const a = pos.get(q);
+      if (!a) continue;
+      const x1 = X(a) + W0, y1 = Y(a) + H0 / 2, x2 = X(b), y2 = Y(b) + H0 / 2, mx = (x1 + x2) / 2;
+      const fait = m.techs.includes(q);
+      const vers = actuelle === t.id;
+      liens.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" class="${fait ? 'fait' : ''} ${vers ? 'actif' : ''}"/>`);
+    }
+  }
+  const noeuds = techs.map(t => {
+    const p = pos.get(t.id);
+    const acquise = m.techs.includes(t.id);
+    const st = acquise ? 'acquise' : verrouillee(t) ? 'verrou' : etat(t.id);
+    const ailleurs = t.prereq.filter(q => !ici.has(q)).map(q => S.defs.techs.find(x => x.id === q)).filter(Boolean);
+    const reste = t.id === S.defs.tech_finale ? S.defs.techs.filter(x => x.id !== t.id && !m.techs.includes(x.id)).length : 0;
+    const manque = reste ? [`the whole tree (${reste} left)`] : t.prereq.filter(q => !m.techs.includes(q)).map(q => S.defs.techs.find(x => x.id === q)?.nom).filter(Boolean);
+    const sous = acquise ? `${ico('circle-check')} Acquired` : st === 'encours' ? `${fmt(m.recherche_prog)} / ${fmt(t.cout)} pts`
+      : st === 'file' ? 'In the queue' : st === 'verrou' ? `${ico('lock')} ${esc(manque.join(', '))}` : `${ico('flask')} ${fmt(t.cout)} pts`;
+    return `<div class="wf-noeud ${st}" style="left:${X(p)}px;top:${Y(p)}px;width:${W0}px;height:${H0}px" ${st === 'dispo' ? `data-act="rechercher" data-tech="${t.id}"` : ''}
+      title="${esc(t.nom)} : ${esc(t.desc)}${manque.length ? '\nRequires: ' + esc(manque.join(', ')) : ''}">
+      <span class="wf-noeud-ic">${ico(acquise ? 'check' : t.icone)}</span>
+      <div class="wf-noeud-txt"><b>${esc(t.nom)}</b><small>${sous}</small></div>
+      ${ailleurs.length ? `<span class="wf-noeud-ext" title="Also needs: ${esc(ailleurs.map(x => x.nom).join(', '))}">${ico('link')}</span>` : ''}
+      ${st === 'encours' ? `<div class="wf-noeud-prog"><i style="width:${Math.min(100, m.recherche_prog / t.cout * 100).toFixed(1)}%"></i></div>` : ''}
+    </div>`;
+  }).join('');
+  const entetes = rangs.map((r, col) => `<div class="wf-arbre-col" style="left:${PAD + col * (W0 + GX)}px;width:${W0}px">Level ${r}</div>`).join('');
+  const faites = techs.filter(t => m.techs.includes(t.id)).length;
+  return `<div class="wf-arbre-cadre" style="--bc:${couleur}">
+    <div class="wf-arbre-resume">${ico('diagram-project')} ${faites} / ${techs.length} technologies acquired</div>
+    <div class="wf-arbre-defile"><div class="wf-arbre" style="width:${W}px;height:${H}px">
+      <svg class="wf-arbre-liens" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${liens.join('')}</svg>
+      ${entetes}${noeuds}
+    </div></div>
+  </div>`;
+}
+
+/** « +5 % d'attaque » × 3 niveaux -> « +15 % d'attaque ». */
+function effetTotal(a, n) {
+  return a.desc.replace(/([+-]?)(\d+)/, (_, sg, v) => sg + (Number(v) * n));
+}
+
+function iconeRecherche(S, id) {
+  if (id.startsWith('am:')) return S.defs.ameliorations.find(a => a.id === id.slice(3))?.icone || 'flask';
+  return S.defs.techs.find(t => t.id === id)?.icone || 'flask';
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Diplomatie
+// ══════════════════════════════════════════════════════════════════
+/** Onglet « Nations » du panneau Diplomatie. */
+export function listeNations(S) {
+  const m = S.moi;
+  const autres = [...S.pays.values()].filter(p => p.id !== m.id && !p.elimine).sort((a, b) => b.score - a.score);
+  const recues = S.propositions.filter(p => p.a === m.id);
+  const envoyees = S.propositions.filter(p => p.de === m.id);
+  const guerres = autres.filter(p => S.relations[p.id]?.etat === 'guerre');
+  const espion = m.techs.includes('dip_espionnage');
+  const chefBloc = m.bloc != null && S.blocs.get(m.bloc)?.chef === m.id;
+  const maintenant = Date.now() / 1000;
+  return `
+  ${recues.length ? titre('Offers received', 'envelope-open-text') + `<div class="wf-liste">${recues.map(p => {
+    const de = S.pays.get(p.de);
+    return `<div class="wf-ligne">${drapeau(de)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(de?.nom)}</div>
+      <div class="wf-ligne-sous">${texteProposition(p)}</div></div>
+      <button class="wf-btn petit" data-act="repondre" data-pays="${p.de}" data-genre="${p.genre}" data-accepte="1">${ico('check')} Accept</button>
+      <button class="wf-btn petit secondaire" data-act="repondre" data-pays="${p.de}" data-genre="${p.genre}" data-accepte="0">${ico('xmark')}</button></div>`;
+  }).join('')}</div>` : ''}
+  ${guerres.length ? titre('Ongoing wars', 'burst') + `<div class="wf-puces">${guerres.map(p => `<span class="wf-puce rouge">${drapeau(p, 18)} ${esc(p.nom)}</span>`).join('')}</div>` : ''}
+  ${envoyees.length ? `<p class="wf-note">${ico('paper-plane')} Awaiting a reply: ${envoyees.map(p => esc(S.pays.get(p.a)?.nom || '?')).join(', ')}</p>` : ''}
+
+  ${titre('Nations of the world', 'earth-europe', `<small>${autres.length}</small>`)}
+  <div class="wf-liste">${autres.map(p => {
+    const rel = S.relations[p.id]?.etat || 'paix';
+    const jusqu = S.relations[p.id]?.jusqu || 0;
+    const bloc = p.bloc != null ? S.blocs.get(p.bloc) : null;
+    const memeBloc = bloc && p.bloc === m.bloc;
+    const envoye = t => envoyees.some(x => x.a === p.id && x.genre === t);
+    return `<div class="wf-diplo">
+      <div class="wf-diplo-tete">
+        ${drapeau(p, 34)}
+        <div class="wf-ligne-corps">
+          <div class="wf-ligne-titre">${esc(p.nom)} ${bloc ? `<span class="wf-puce" style="--bc:${esc(bloc.couleur)}">${esc(bloc.sigle)}</span>` : ''}</div>
+          <div class="wf-ligne-sous">${joueurDe(p)} · ${p.cases} provinces · score ${fmt(p.score)}</div>
+        </div>
+        <span class="wf-rel ${rel}">${NOMS_REL[rel]}${rel === 'pna' ? ' · ' + duree(jusqu - maintenant) : ''}</span>
+      </div>
+      <div class="wf-boutons">
+        <button class="wf-btn-ic" data-act="voir" data-case="${p.capitale}" title="See the capital">${ico('location-crosshairs')}</button>
+        ${rel === 'guerre'
+          ? `<button class="wf-btn petit" data-act="paix_form" data-pays="${p.id}">${ico('dove')} ${envoye('paix') ? 'Change your peace offer' : 'Offer peace'}</button>`
+          : `${!memeBloc ? `<button class="wf-btn petit danger" data-act="guerre" data-pays="${p.id}" ${p.protection > 0 || rel === 'pna' ? 'disabled' : ''} title="${p.protection > 0 ? 'Nation protected for another ' + duree(p.protection) : 'Costs 10 influence'}">${ico('burst')} War</button>` : ''}
+             ${rel === 'paix' ? `<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="pna" ${envoye('pna') ? 'disabled' : ''}>${ico('handshake')} Pact</button>` : ''}
+             ${!memeBloc && rel !== 'guerre' ? `<button class="wf-btn petit secondaire" data-act="proposer" data-pays="${p.id}" data-genre="alliance" ${envoye('alliance') ? 'disabled' : ''}>${ico('people-group')} Alliance</button>` : ''}
+             <button class="wf-btn petit secondaire" data-act="aide_form" data-pays="${p.id}">${ico('box-open')} Aid</button>`}
+        ${chefBloc && p.bloc == null ? `<button class="wf-btn petit secondaire" data-act="bloc_inviter" data-pays="${p.id}">${ico('user-plus')} Invite</button>` : ''}
+        ${espion && !memeBloc ? `<span class="wf-menu-espion">
+          <button class="wf-btn petit secondaire" data-act="espion" data-pays="${p.id}" data-op="sabotage" title="30 influence: damages a building">${ico('user-secret')} Sabotage</button>
+          <button class="wf-btn petit secondaire" data-act="espion" data-pays="${p.id}" data-op="vol" title="40 influence: steals research points">${ico('microchip')} Theft</button>
+          <button class="wf-btn petit secondaire" data-act="espion" data-pays="${p.id}" data-op="destabilisation" title="25 influence: makes its influence drop">${ico('bullhorn')} Destab.</button>
+        </span>` : ''}
+      </div>
+      ${profilStrategique(S, p)}
+      ${p.protection > 0 ? `<div class="wf-ligne-sous">${ico('shield-halved')} Newcomer protection: ${duree(p.protection)}</div>` : ''}
+    </div>`;
+  }).join('') || vide('You are alone in the world… for now.', 'earth-europe')}</div>
+  <p class="wf-note">${ico('circle-info')} Declaring war on a member of a bloc automatically brings its whole bloc into the conflict (collective defence).</p>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Blocs
+// ══════════════════════════════════════════════════════════════════
+function scoreBloc(S, b) {
+  return b.membres.reduce((a, id) => a + (S.pays.get(id)?.score || 0), 0);
+}
+
+function panneauBlocs(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation first.', 'flag');
+  const tous = [...S.blocs.values()].sort((a, b) => scoreBloc(S, b) - scoreBloc(S, a));
+  const mien = m.bloc != null ? S.blocs.get(m.bloc) : null;
+  let haut = '';
+  if (mien) {
+    const chef = mien.chef === m.id;
+    haut = `<div class="wf-bloc grand" style="--bc:${esc(mien.couleur)}">
+      <div class="wf-bloc-tete"><span class="wf-bloc-sigle">${esc(mien.sigle)}</span>
+        <div><h2>${esc(mien.nom)}</h2><small>Founded on ${new Date(mien.cree * 1000).toLocaleDateString('en-GB')} · led by ${esc(S.pays.get(mien.chef)?.nom)}</small></div></div>
+      ${chef ? `<textarea id="bloc-charte" data-garder maxlength="400" placeholder="Bloc charter">${esc(mien.charte)}</textarea>
+        <button class="wf-btn petit secondaire" data-act="bloc_charte">${ico('floppy-disk')} Update the charter</button>`
+        : `<p class="wf-charte">${mien.charte ? esc(mien.charte) : '<i>No charter.</i>'}</p>`}
+      <div class="wf-action-ligne"><div>${ico('vault')} Shared treasury: <b>${fmt(mien.tresor)}</b> credits</div>
+        <input type="number" id="bloc-don" data-garder min="1" placeholder="Amount" class="wf-qte large">
+        <button class="wf-btn petit" data-act="bloc_don">${ico('hand-holding-dollar')} Pay in</button></div>
+    </div>
+    ${titre('Members', 'people-group', `<small>${mien.membres.length} / 10</small>`)}
+    <div class="wf-liste">${mien.membres.map(id => {
+      const p = S.pays.get(id);
+      return `<div class="wf-ligne">${drapeau(p)}<div class="wf-ligne-corps">
+        <div class="wf-ligne-titre">${esc(p?.nom)} ${id === mien.chef ? `<span class="wf-puce accent">${ico('crown')}Leader</span>` : ''}</div>
+        <div class="wf-ligne-sous">${joueurDe(p)} · score ${fmt(p?.score)} · ${p?.cases} provinces</div></div>
+        ${chef && id !== m.id ? `
+          <input type="number" id="verser-${id}" data-garder min="1" placeholder="Credits" class="wf-qte">
+          <button class="wf-btn-ic" data-act="bloc_verser" data-pays="${id}" title="Pay out of the treasury">${ico('hand-holding-dollar')}</button>
+          <button class="wf-btn-ic" data-act="bloc_chef" data-pays="${id}" title="Hand over leadership">${ico('crown')}</button>
+          <button class="wf-btn-ic danger" data-act="bloc_exclure" data-pays="${id}" title="Expel">${ico('user-minus')}</button>` : ''}
+      </div>`;
+    }).join('')}</div>
+    ${chef && mien.candidats.length ? titre('Applications', 'inbox') + `<div class="wf-liste">${mien.candidats.map(id => {
+      const p = S.pays.get(id);
+      return `<div class="wf-ligne">${drapeau(p)}<div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(p?.nom)}</div><div class="wf-ligne-sous">score ${fmt(p?.score)}</div></div>
+        <button class="wf-btn petit" data-act="bloc_accepter" data-pays="${id}">${ico('check')} Accept</button>
+        <button class="wf-btn petit secondaire" data-act="bloc_refuser" data-pays="${id}">${ico('xmark')}</button></div>`;
+    }).join('')}</div>` : ''}
+    ${chef && mien.invites.length ? `<p class="wf-note">${ico('paper-plane')} Invitations sent: ${mien.invites.map(id => esc(S.pays.get(id)?.nom || '?')).join(', ')}</p>` : ''}
+    <div class="wf-boutons"><button class="wf-btn secondaire" data-act="ouvrir" data-panneau="chat" data-canal="bloc">${ico('comments')} Bloc channel</button>
+    <button class="wf-btn danger" data-act="bloc_quitter">${ico('right-from-bracket')} Leave the bloc</button></div>`;
+  } else {
+    const invitations = tous.filter(b => b.invites.includes(m.id));
+    const tech = m.techs.includes('dip_alliances');
+    haut = `${invitations.length ? titre('Invitations received', 'envelope-open-text') + `<div class="wf-liste">${invitations.map(b => `
+      <div class="wf-ligne"><span class="wf-bloc-sigle petit" style="--bc:${esc(b.couleur)}">${esc(b.sigle)}</span><div class="wf-ligne-corps"><div class="wf-ligne-titre">${esc(b.nom)}</div><div class="wf-ligne-sous">${b.membres.length} members</div></div>
+      <button class="wf-btn petit" data-act="bloc_postuler" data-bloc="${b.id}">${ico('check')} Join</button></div>`).join('')}</div>` : ''}
+    ${titre('Found a bloc', 'flag')}
+    ${tech ? `<div class="wf-form">
+      <label>Name of the bloc<input id="bloc-nom" data-garder maxlength="40" placeholder="E.g. Northern Pact"></label>
+      <label>Acronym<input id="bloc-sigle" data-garder maxlength="6" placeholder="NPA"></label>
+      <label>Colour</label>
+      <div class="wf-palette">${S.defs.couleurs.map((c, k) => `<button class="wf-pastille ${k === 1 ? 'actif' : ''}" style="--c:${c}" data-act="choisir" data-groupe="bloc-couleur" data-val="${c}"></button>`).join('')}
+        <input type="color" id="bloc-couleur" data-garder value="${S.defs.couleurs[1]}"></div>
+      <label>Charter<textarea id="bloc-charte-new" data-garder maxlength="400" placeholder="Our values, our rules, our ambitions…"></textarea></label>
+      <button class="wf-btn" data-act="bloc_creer" ${m.influence < 100 ? 'disabled' : ''}>${ico('flag')} Found (100 influence)</button>
+    </div>` : `<div class="wf-info">${ico('lock')} Research “Alliance treaties” (Diplomacy) to found your own bloc. You can already apply to an existing one.</div>`}`;
+  }
+  return `${haut}
+  ${titre('Blocs of the world', 'earth-europe', `<small>${tous.length}</small>`)}
+  <div class="wf-blocs">${tous.map((b, k) => `
+    <div class="wf-bloc" style="--bc:${esc(b.couleur)}">
+      <div class="wf-bloc-tete"><span class="wf-bloc-sigle">${esc(b.sigle)}</span>
+      <div><h3>#${k + 1} ${esc(b.nom)}</h3><small>${b.membres.length} member${b.membres.length > 1 ? 's' : ''} · score ${fmt(scoreBloc(S, b))}</small></div></div>
+      <div class="wf-bloc-membres">${b.membres.map(id => drapeau(S.pays.get(id), 22)).join('')}</div>
+      ${b.charte ? `<p class="wf-charte">${esc(b.charte)}</p>` : ''}
+      ${!mien && !b.candidats.includes(m.id) && b.membres.length < 10 ? `<button class="wf-btn petit secondaire" data-act="bloc_postuler" data-bloc="${b.id}">${ico('paper-plane')} Apply</button>` : ''}
+      ${!mien && b.candidats.includes(m.id) ? puce('Application sent', 'bleu', 'hourglass-half') : ''}
+    </div>`).join('') || vide('No bloc has been founded yet.', 'people-group')}</div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Marche
+// ══════════════════════════════════════════════════════════════════
+/** Elements et produits au marche : on achete 1,5 fois le prix du jour ; le
+ *  cours baisse quand on vend et monte quand on achete. */
+function marcheObjets(S) {
+  const filtre = (S.marcheFiltre || '').trim().toLowerCase();
+  // Sans recherche : ce que vous possedez ; avec : les 60 premiers resultats.
+  const tous = [...S.defs.elements.map(e => ({ id: e.id, nom: e.nom, ic: null, el: e })), ...S.defs.produits.map(p => ({ id: p.id, nom: p.nom, ic: p.icone, pr: p }))];
+  const liste = (filtre ? tous.filter(o => (o.nom + ' ' + o.id).toLowerCase().includes(filtre)) : tous.filter(o => possede(S, o.id) >= 1)).slice(0, 60);
+  return `<div class="wf-info">${ico('scale-balanced')} Buy what you lack, sell your surplus. Each sale lowers the price, each purchase raises it; it slowly returns to normal.</div>
+    <div class="wf-livre-outils"><input type="search" id="marche-filtre" data-filtre="marcheFiltre" data-cible=".wf-objet-ligne" placeholder="Search (iron, steel, robot…)" value="${esc(S.marcheFiltre || '')}" data-garder>
+      <label class="wf-ligne-form">Quantity <input type="number" id="marche-qte" min="1" max="1000" value="${S.marcheQte || 10}" class="wf-qte" data-garder></label></div>
+    <div class="wf-liste">${liste.map(o => {
+      const cours = S.cours?.[o.id] ?? 1;
+      const prix = prixCours(S, o.id);
+      const cherche = (o.nom + ' ' + o.id).toLowerCase();
+      return `<div class="wf-plan wf-objet-ligne" data-nom="${esc(cherche)}" ${filtre && !cherche.includes(filtre) ? 'hidden' : ''}>
+        ${o.el ? `<b class="wf-symbole grand" style="--c:${FAMILLES[o.el.categorie][1]}">${esc(o.id)}</b>` : blason(o.pr, 40)}
+        <div class="wf-ligne-corps"><b>${esc(o.nom)}</b><small>${fmt(possede(S, o.id), 1)} in stock · sell ${fmt(prix)} · buy ${fmt(prix * 1.5)} ${ico('coins')} ${Math.abs(cours - 1) > 0.01 ? `<span class="${cours >= 1 ? 'pos' : 'neg'}">${cours >= 1 ? '▲' : '▼'} ${Math.round(Math.abs(cours - 1) * 100)} %</span>` : ''}</small></div>
+        <button class="wf-btn petit" data-act="acheter_objet" data-objet="${o.id}">Buy</button>
+        <button class="wf-btn petit secondaire" data-act="vendre_marche" data-objet="${o.id}" ${possede(S, o.id) >= 1 ? '' : 'disabled'}>Sell</button>
+      </div>`;
+    }).join('') || vide(filtre ? 'No results.' : 'You do not own any element or product yet: search for what you want to buy.', 'magnifying-glass')}</div>`;
+}
+
+/** Plans de technologies et d'améliorations, achetés au marché (plus
+ *  cher que de les rechercher soi-meme). */
+function marchePlans(S) {
+  const m = S.moi;
+  const k = S.defs.prix_plan * (m.spe === 'scientifique' ? 0.8 : 1);
+  const branche = S.branchePlans || S.defs.branches[0].id;
+  const techs = S.defs.techs.filter(t => t.branche === branche).sort((a, b) => a.rang - b.rang || a.cout - b.cout);
+  const amelios = S.defs.ameliorations.filter(a => a.branche === branche);
+  const ligne = (id, nom, desc, icone, prix, possede, extra = '') => `<div class="wf-plan ${possede ? 'possede' : ''}">
+      <span class="wf-bat-ic">${ico(possede ? 'circle-check' : icone)}</span>
+      <div class="wf-ligne-corps"><b>${esc(nom)}</b>${extra}<small>${esc(desc)}</small></div>
+      ${possede ? '<span class="wf-puce accent">Acquired</span>' : `<button class="wf-btn petit" data-act="acheter_plan" data-plan="${id}" ${m.res[0] >= prix ? '' : 'disabled'}>${fmt(prix)} ${ico('coins')}</button>`}
+    </div>`;
+  return `<div class="wf-info">${ico('scroll')} Buy the plans of technologies and upgrades. Cheaper: research them yourself with your <b>laboratories</b>, which also make breakthroughs from time to time.</div>
+    <div class="wf-fab-niveaux">${S.defs.branches.map(b => `<button class="wf-chip ${b.id === branche ? 'actif' : ''}" data-act="branche_plans" data-branche="${b.id}">${ico(b.icone)} ${esc(b.nom)}</button>`).join('')}</div>
+    ${titre('Technologies', 'flask')}
+    <div class="wf-liste">${techs.map(t => ligne(t.id, t.nom, t.desc, t.icone, Math.round(t.cout * k), m.techs.includes(t.id))).join('')}</div>
+    ${amelios.length ? titre('Upgrades', 'arrow-up-right-dots') + `<div class="wf-liste">${amelios.map(a => {
+      const n = m.amelio?.[a.id] || 0;
+      return ligne('am:' + a.id, a.nom, a.desc, a.icone, Math.round(coutAmelio(a, n) * k), n >= a.max, ` <small>lvl ${n} / ${a.max}</small>`);
+    }).join('')}</div>` : ''}`;
+}
+
+function sparkline(valeurs, couleur) {
+  if (!valeurs || valeurs.length < 2) return '';
+  const min = Math.min(...valeurs), max = Math.max(...valeurs);
+  const e = max - min || 1;
+  const pts = valeurs.map((v, k) => `${(k / (valeurs.length - 1) * 100).toFixed(1)},${(28 - (v - min) / e * 24).toFixed(1)}`).join(' ');
+  return `<svg class="wf-spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${couleur}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function panneauMarche(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation first.', 'flag');
+  const onglet = S.ongletMarche || 'ressources';
+  const onglets = [['ressources', 'Ores', 'cubes'], ['objets', 'Elements & products', 'boxes-stacked'], ['plans', 'Plans', 'scroll'], ['equipement', 'Military equipment', 'person-military-rifle'], ['services', 'Services', 'handshake']];
+  const frais = m.mods.frais;
+  let corps = '';
+  if (onglet === 'ressources') {
+    corps = `<div class="wf-info">${ico('scale-balanced')} Market shared by all nations: each purchase raises the price, each sale lowers it. Fees: <b>${Math.round(frais * 100)} %</b>${m.mods.mondialisation ? ' · sales +20 %' : ''}.</div>
+    <div class="wf-marche">${S.defs.ressources.map((r, i) => {
+      if (i === 0 || !(r.prix_base > 0)) return '';
+      const p = S.prix[i];
+      const ecart = (p / r.prix_base - 1) * 100;
+      return `<div class="wf-marche-ligne">
+        <div class="wf-marche-res">${ico(r.icone, '', `color:${r.couleur}`)}<div><b>${esc(r.nom)}</b><small>Stock: ${fmt(m.res[i])}</small></div></div>
+        <div class="wf-marche-prix"><b>${p.toFixed(2)}</b> ${ico('coins')}<small class="${ecart >= 0 ? 'neg' : 'pos'}">${ecart >= 0 ? '▲' : '▼'} ${Math.abs(ecart).toFixed(0)} %</small></div>
+        ${sparkline(S.histPrix[i], r.couleur)}
+        <div class="wf-marche-ordre">
+          <input type="number" min="1" max="5000" value="100" id="marche-${i}" data-garder class="wf-qte">
+          <button class="wf-btn petit" data-act="marche" data-res="${i}" data-sens="achat">Buy</button>
+          <button class="wf-btn petit secondaire" data-act="marche" data-res="${i}" data-sens="vente">Sell</button>
+        </div>
+      </div>`;
+    }).join('')}</div>
+    <p class="wf-note">${ico('circle-info')} Prices slowly return to their reference value. Maximum 5,000 units per order.</p>`;
+  } else if (onglet === 'plans') {
+    corps = marchePlans(S);
+  } else if (onglet === 'objets') {
+    corps = marcheObjets(S);
+  } else if (onglet === 'equipement') {
+    corps = `<div class="wf-info">${ico('truck-fast')} Units delivered at once: to a building that can host them (port, air base, silo), otherwise to the capital for ground troops. Without the technology it is possible but more expensive. Your idle units (not moving or fighting) can be sold.</div>
+    <div class="wf-menu-liste">${listeEquipement(S, 'mq')}</div>`;
+  } else {
+    corps = `<div class="wf-menu-liste">${listeServices(S, 'ms')}</div>`;
+  }
+  return `<div class="wf-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="onglet_marche" data-onglet="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>${corps}`;
+}
+
+/** Prix d'une unité achetée toute faite (identique à jeu.rs prix_unite_marche). */
+function prixUnite(S, u) {
+  const c = coutUnite(u, 1, S.moi.mods, S.moi.spe);
+  const valeur = c.reduce((a, v, i) => a + (i === 0 ? v : v * S.prix[i]), 0);
+  return Math.ceil(valeur * (!u.tech || aTech(S, u.tech) ? 1.5 : 2.5));
+}
+
+function listeEquipement(S, prefixe) {
+  return parFamille(S, S.defs.unites.filter(u => u.id !== 'missile_nucleaire')).map(([fam, l]) => `<h4 class="wf-fam">${esc(fam)}</h4>` + l.map(u => {
+    const px = prixUnite(S, u);
+    const sansTech = u.tech && !aTech(S, u.tech);
+    const revente = Math.floor(px / (sansTech ? 2.5 : 1.5) * 0.6);
+    const possede = aurepos(S, u.id);
+    return `<div class="wf-menu-item" title="${esc(u.desc)}">
+      <span class="wf-bat-ic">${ico(u.icone)}</span>
+      <div class="wf-ligne-corps"><b>${esc(u.nom)}</b><small>Buy ${fmt(px)} ${ico('coins')}${sansTech ? ' (without the technology ×2.5)' : ''} · sell ${fmt(revente)} ${ico('coins')}${possede ? ` · ${possede} idle` : ''}</small></div>
+      <input type="number" min="1" max="500" value="1" id="${prefixe}-${u.id}" data-garder class="wf-qte">
+      <button class="wf-btn petit" data-act="acheter_unite" data-unite="${u.id}" data-champ="${prefixe}-${u.id}" ${S.moi.res[0] < px ? 'disabled' : ''}>Buy</button>
+      <button class="wf-btn petit secondaire" data-act="vendre_unite" data-unite="${u.id}" data-champ="${prefixe}-${u.id}" ${possede ? '' : 'disabled'}>Sell</button>
+    </div>`;
+  }).join('')).join('');
+}
+
+/** Materiel d'un type (vendable). */
+function aurepos(S, type) {
+  return S.moi?.materiel?.[type] || 0;
+}
+
+function listeServices(S, prefixe) {
+  const services = [
+    ['recherche', 'Research points', 'flask', 12, 'Added to your research reserve.'],
+    ['influence', 'Influence', 'handshake', 150, 'For policies, the World Council, embargoes, war and espionage.'],
+  ];
+  const dispo = { recherche: S.moi.recherche_stock, influence: S.moi.influence };
+  return services.map(([id, nom, ic, px, desc]) => `<div class="wf-menu-item" title="${esc(desc)}">
+      <span class="wf-bat-ic">${ico(ic)}</span>
+      <div class="wf-ligne-corps"><b>${nom}</b><small>Buy ${px} ${ico('coins')} · sell ${id === 'influence' ? px / 5 : px / 2} ${ico('coins')} per point · you have ${fmt(dispo[id])}</small></div>
+      <input type="number" min="1" max="5000" value="50" id="${prefixe}-${id}" data-garder class="wf-qte">
+      <button class="wf-btn petit" data-act="acheter_service" data-service="${id}" data-champ="${prefixe}-${id}">Buy</button>
+      <button class="wf-btn petit secondaire" data-act="vendre_service" data-service="${id}" data-champ="${prefixe}-${id}">Sell</button>
+    </div>`).join('');
+}
+
+/** Mini-marché de la place financière (menu de la case). */
+function menuMarche(S) {
+  const m = S.moi;
+  return `<div class="wf-menu-titre">${ico('scale-balanced')} World market</div>
+    <div class="wf-menu-liste">${S.defs.ressources.map((r, i) => i === 0 || r.id === 'nourriture' ? '' : `<div class="wf-menu-item">
+      <span class="wf-bat-ic">${ico(r.icone, '', `color:${r.couleur}`)}</span>
+      <div class="wf-ligne-corps"><b>${esc(r.nom)}</b><small>${S.prix[i].toFixed(2)} ${ico('coins')} · stock ${fmt(m.res[i])}</small></div>
+      <input type="number" min="1" max="5000" value="100" id="bq-${i}" data-garder class="wf-qte">
+      <button class="wf-btn petit" data-act="marche" data-res="${i}" data-sens="achat" data-champ="bq-${i}" title="Buy">${ico('plus')}</button>
+      <button class="wf-btn petit secondaire" data-act="marche" data-res="${i}" data-sens="vente" data-champ="bq-${i}" title="Sell">${ico('minus')}</button>
+    </div>`).join('')}${listeServices(S, 'bs')}</div>
+    <button class="wf-btn petit secondaire" data-act="ouvrir" data-panneau="marche">${ico('up-right-from-square')} The whole market (military equipment…)</button>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Classements
+// ══════════════════════════════════════════════════════════════════
+const CATEGORIES = [
+  ['global', 'Overall', 'ranking-star'], ['militaire', 'Military', 'shield-halved'], ['economie', 'Economy', 'coins'],
+  ['territoire', 'Territory', 'map-location-dot'], ['technologie', 'Technology', 'flask'], ['population', 'Population', 'people-group'],
+  ['diplomatie', 'Diplomacy', 'handshake'], ['victoires', 'Victories', 'medal'], ['blocs', 'Blocs', 'flag'],
+];
+
+function panneauClassement(S) {
+  const cat = S.categorie || 'global';
+  let lignes;
+  if (cat === 'blocs') {
+    lignes = [...S.blocs.values()].map(b => ({ b, v: scoreBloc(S, b) })).sort((a, b) => b.v - a.v).map((x, k) => `
+      <tr class="${S.moi && x.b.membres.includes(S.moi.id) ? 'moi' : ''}"><td class="rang">${rang(k)}</td>
+      <td><span class="wf-bloc-sigle petit" style="--bc:${esc(x.b.couleur)}">${esc(x.b.sigle)}</span> ${esc(x.b.nom)}</td>
+      <td>${x.b.membres.length} members</td><td class="num"><b>${fmt(x.v)}</b></td></tr>`);
+  } else {
+    lignes = S.classement.map(c => ({ p: S.pays.get(c.id), v: c.scores[cat] })).filter(x => x.p)
+      .sort((a, b) => b.v - a.v).map((x, k) => `
+      <tr class="${S.moi && x.p.id === S.moi.id ? 'moi' : ''}"><td class="rang">${rang(k)}</td>
+      <td>${drapeau(x.p, 22)} ${esc(x.p.nom)}</td><td>${joueurDe(x.p)}</td>
+      <td class="num"><b>${cat === 'population' ? fmtPop(x.v) : fmt(x.v)}</b></td></tr>`);
+  }
+  return `<div class="wf-onglets petits">${CATEGORIES.map(([id, nom, ic]) => `<button class="${id === cat ? 'actif' : ''}" data-act="categorie" data-cat="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>
+  <table class="wf-table classement"><thead><tr><th>#</th><th>${cat === 'blocs' ? 'Bloc' : 'Nation'}</th><th>${cat === 'blocs' ? 'Size' : 'Leader'}</th><th class="num">Value</th></tr></thead>
+  <tbody>${lignes.join('') || '<tr><td colspan="4">No data.</td></tr>'}</tbody></table>`;
+}
+
+function rang(k) {
+  if (k < 3) return `<span class="wf-medaille m${k + 1}">${ico('medal')}${k + 1}</span>`;
+  return String(k + 1);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Journal
+// ══════════════════════════════════════════════════════════════════
+export const ICONES_EVT = {
+  alerte: ['triangle-exclamation', 'rouge'], victoire: ['trophy', 'accent'], militaire: ['person-military-rifle', ''],
+  construction: ['helmet-safety', ''], recherche: ['flask', 'bleu'], diplomatie: ['handshake', 'bleu'],
+  guerre: ['burst', 'rouge'], nucleaire: ['radiation', 'rouge'], annonce: ['bullhorn', 'orange'],
+};
+
+function panneauJournal(S) {
+  const f = S.filtreJournal || 'tout';
+  const filtres = [['tout', 'All'], ['monde', 'World news'], ['alerte', 'Alerts'], ['militaire', 'Military'], ['construction', 'Construction'], ['recherche', 'Research'], ['diplomatie', 'Diplomacy']];
+  const liste = S.evenements.slice().reverse().filter(e => {
+    if (f === 'tout') return true;
+    if (f === 'monde') return e.pays == null;
+    if (f === 'militaire') return ['militaire', 'victoire', 'guerre', 'nucleaire'].includes(e.genre);
+    return e.genre === f;
+  });
+  return `<div class="wf-onglets petits">${filtres.map(([id, nom]) => `<button class="${id === f ? 'actif' : ''}" data-act="filtre_journal" data-f="${id}">${nom}</button>`).join('')}</div>
+  <div class="wf-journal">${liste.map(e => {
+    const [ic, cls] = ICONES_EVT[e.genre] || ['circle-info', ''];
+    return `<div class="wf-evt ${cls} ${e.pays == null ? 'monde' : ''}">
+      <span class="wf-evt-ic">${ico(ic)}</span>
+      <div class="wf-ligne-corps"><div>${esc(e.texte)}</div><small>${heure(e.t)}${e.pays == null ? ' · world news' : ''}</small></div>
+      ${e.case != null ? `<button class="wf-btn-ic" data-act="voir" data-case="${e.case}" title="Show on the map">${ico('location-crosshairs')}</button>` : ''}
+    </div>`;
+  }).join('') || vide('Nothing to report.', 'newspaper')}</div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Messagerie (rendu partiel : la zone de saisie n'est jamais redessinee)
+// ══════════════════════════════════════════════════════════════════
+function panneauChat(S) {
+  const canal = S.canal || 'global';
+  const bloc = S.moi?.bloc != null ? S.blocs.get(S.moi.bloc) : null;
+  return `<div class="wf-onglets petits">
+    <button class="${canal === 'global' ? 'actif' : ''}" data-act="canal" data-canal="global">${ico('earth-europe')} World</button>
+    <button class="${canal === 'bloc' ? 'actif' : ''}" data-act="canal" data-canal="bloc" ${bloc ? '' : 'disabled'}>${ico('people-group')} ${bloc ? esc(bloc.sigle) : 'Bloc'}</button>
+  </div>
+  <div class="wf-chat" id="wf-chat-liste"></div>
+  <form class="wf-chat-saisie" data-form="chat">
+    <input id="chat-texte" maxlength="300" placeholder="${canal === 'bloc' ? 'Message to your bloc…' : 'Message to the whole world…'}" autocomplete="off" ${S.moi ? '' : 'disabled'}>
+    <button class="wf-btn" type="submit" ${S.moi ? '' : 'disabled'}>${ico('paper-plane')}</button>
+  </form>`;
+}
+
+export function listeChat(S) {
+  const canal = S.canal || 'global';
+  const cle = canal === 'bloc' && S.moi?.bloc != null ? 'bloc:' + S.moi.bloc : 'global';
+  const msgs = S.chat.filter(c => c.canal === cle);
+  return msgs.map(c => `<div class="wf-msg ${c.auteur === S.joueur.nom ? 'moi' : ''}">
+    <div class="wf-msg-tete"><b style="color:${esc(c.couleur)}">${esc(c.pays)}</b> <small>${esc(c.auteur)} · ${heure(c.t)}</small></div>
+    <div class="wf-msg-txt">${esc(c.texte)}</div></div>`).join('') || vide('No messages. Start the conversation!', 'comments');
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Guide
+// ══════════════════════════════════════════════════════════════════
+function panneauAide(S) {
+  const u = S.defs.unites;
+  return `<div class="wf-guide">
+  <div class="wf-guide-but">${ico('bullseye')}<div><b>The goal of the game</b><p>Make your country the <b>world's leading power</b> in the overall ranking: economy, science, army, territory and diplomacy all count. The world is shared with the other players and keeps going while you are away.</p></div>
+    <button class="wf-btn petit" data-act="tuto">${ico('graduation-cap')} Replay the tutorial</button></div>
+  <h3>${ico('flag')} First steps</h3>
+  <p>Choose your country (on the world map, a real free country: you get its whole territory), or found your nation on a random map. <b>Left-click</b> one of your tiles to build: <b>mines</b> on deposits (one per type of ore) or quarries, a <b>power plant</b> for electricity, a <b>refinery</b> and an <b>industrial complex</b> for crafting, and <b>laboratories</b> for research (plans can also be bought at the market, at a higher price). The price of a building rises with the number of buildings of the same type: vary them. Click another country to attack it, offer it peace or an alliance. New nations are protected from any declaration of war for a few hours.</p>
+  <h3>${ico('map-location-dot')} Growing your country</h3>
+  <p>As in OpenFront, your country grows with your <b>troops</b>. <b>Right-click</b> a tile: a share of your reserve (“Send” slider at the bottom left of the map) goes to take it, tile by tile, starting with the one you aimed at. On neutral land, your country grows; in a nation you are at war with, you invade it (its terrain, forts and troops resist); on a distant coast, your troops land from a shipyard. <b>Left-click</b> is for building.</p>
+  <h4>${ico('gears')} Ores and crafting</h4>
+  <p><b>Quarries</b> (anywhere) and mines extract four resources: ores (iron, copper, bauxite, coal), rare minerals (rare earths, lithium, cobalt, gold), uranium and meteorite fragments (craters, very rare). The <b>refinery</b> turns them into metal, rare earths, uranium, or any of the 118 elements of the periodic table. The <b>factory</b> then assembles more than 100 products, from steel to the black hole: its level sets how complex the recipes can be. Legendary elements decay quickly, as in real life: use them without delay.</p>
+  <h3>${ico('gem')} Resources</h3>
+  <p>Each region has its deposits: ore veins (hills, mountains, deserts), uranium (mountains, tundra), rare minerals (forests, hills), and meteorite craters (very rare). A quarry extracts ore anywhere. What you lack can be bought at the <b>world market</b> or negotiated with your allies. <b>Electricity</b> is not stored: if consumption exceeds production, all the buildings that use it slow down.</p>
+  <h3>${ico('flask')} Research</h3>
+  <p>Five branches (military, economy, society, diplomacy, industry) unlock buildings, units and bonuses. The first technologies take a few minutes, the last ones several hours: choose the order. The queue works even while you sleep, and your laboratories sometimes make a <b>breakthrough</b>. Branches cross: tanks need steelmaking, missiles need aerospace, military nuclear needs civil nuclear.</p>
+  <h3>${ico('person-military-rifle')} A single army: soldiers and equipment</h3>
+  <p>Your <b>soldiers</b> are inhabitants trained at the barracks. <b>Right-click</b> a tile: a share of your soldiers goes there (neutral land: annexation; country at war: invasion; coast: landing). Terrain and <b>fortifications</b> favour the defender. <b>Equipment</b> (tanks, artillery, aircraft, ships) is produced in military buildings or bought at the market: it multiplies the strength of your soldiers in attack and defence, if there are enough of them to crew it. A soldier killed is one inhabitant fewer.</p>
+  <h3>${ico('explosion')} Battles</h3>
+  <p>Attacking a nation opens a <b>battle</b>: each side commits soldiers, losses fall every second according to the strength of both sides (soldiers, equipment, products), and the front moves forward or back tile by tile. The side that <b>holds</b> benefits from terrain and forts; the side that <b>attacks</b> (or counter-attacks) moves the front. When you are attacked, part of your reserve (50 % by default, adjustable in Army) goes to defend <b>automatically</b>, even offline. When online, the battle window opens: send or withdraw soldiers, commit your equipment, change stance, choose a priority front. Revolts are also put down automatically if you do nothing.</p>
+  <h3>${ico('jet-fighter')} Air force, navy and missiles</h3>
+  <p><b>Aircraft</b> go on <b>raids</b> from your nearest air base (click an enemy tile, “Strikes”); surface-to-air batteries and enemy fighters shoot them down. <b>Ships</b> extend the range of landings.</p>
+  <h3>${ico('rocket')} Missiles and launchers</h3>
+  <p>More than twenty real missiles, each with its price, range and launchers: <b>tactical</b> (GMLRS, ATACMS, Iskander-M), <b>cruise</b> (Tomahawk, SCALP-EG, Kalibr, Kh-101), <b>anti-ship</b> (Exocet, Harpoon, Oniks, BrahMos: they sink enemy ships near coasts), <b>ballistic</b> (DF-21, DF-26), <b>intercontinental</b> (Minuteman III, RS-24 Yars, Trident II, M51) and <b>hypersonic</b> (Kinzhal, Zircon, DF-17, Avangard). They are fired from a <b>silo</b>, a <b>coastal battery</b>, a <b>ship</b> or a <b>submarine</b> (from a shipyard), an <b>aircraft</b> (from an air base) or a <b>mobile launcher</b> (HIMARS, Iskander, strategic TEL) that you must deploy on one of your tiles: a few minutes to set up, and it is destroyed if its tile falls or is hit. When firing, choose the <b>warhead</b>: conventional, cluster (wide area, against troops), penetrating (buildings, silos, launchers), thermobaric (troops and population), or nuclear.</p>
+  <p>To defend yourself, produce <b>interceptors</b>: Tamir (Iron Dome), Patriot PAC-3, Aster 30 and S-400 in your surface-to-air batteries, THAAD and GBI in an anti-missile site, SM-3 on your ships. They fire on their own when a missile targets an area they cover, with at most two shots per missile. Each is good against certain classes: nothing really stops a hypersonic missile.</p>
+  <h3>${ico('radiation')} Nuclear weapons</h3>
+  <p><b>The final project.</b> Nuclear weapons and the ultimate weapons (antimatter, black hole, zero point) need the “Nuclear deterrence” technology, which only opens once <b>the whole research tree is finished</b>, then takes at least <b>14 days</b> of research: weeks of play.</p>
+  <p>A nuclear missile wipes out everything within one tile (buildings destroyed, area irradiated for 30 min) and still hits hard up to two tiles away (half damage, buildings −2 levels, 15 min of irradiation). Each nation hit loses half its population, and the attacker loses 200 influence. Only the <b>missile shield</b> can intercept it. The whole planet is warned at launch.</p>
+  <p><b>How to fire:</b> 1. research “Cruise missiles” and “Nuclear deterrence” (military branch); 2. build a <b>missile silo</b>; 3. click the silo and produce a missile (the nuclear one needs enriched uranium); 4. declare war on the target (Diplomacy); 5. click a tile of the target country, “Strikes”, then choose the missile and confirm.</p>
+  <h3>${ico('face-smile')} Public opinion and regime</h3>
+  <p>Each country keeps the <b>regime</b> of its real country (democracy, dictatorship or communist regime) and cannot change it. Under a dictatorship the population is more <b>docile</b>: it complains much less. <b>Opinion</b> (out of 100, in My country) falls with VAT above 20 %, unemployment, wars and their dead, and inhabitants of another religion; it rises with hospitals and services, victories and low VAT. Below 40: <b>strikes</b> (fewer workers), fewer recruits, more revolts. Below 25: <b>popular uprisings</b>.</p>
+  <h3>${ico('chess')} Strategy: to govern is to choose</h3>
+  <p>The <b>Strategy</b> menu sets a course for your country. <b>Policies</b> all have a benefit and a price: one per field, one slot at first, then more at 5, 15 and 30 technologies. An <b>ambition</b> gives permanent bonuses in three tiers. Every few hours, a <b>decision</b> awaits you: with no answer after 12 hours, the most cautious option is chosen for you. Three <b>missions</b> a day bring credits, research and influence. The <b>adviser</b> tells you what is wrong.</p>
+  <h3>${ico('building-columns')} Trade, World Council, great projects</h3>
+  <p>A <b>trade agreement</b> makes both countries richer every minute. An <b>embargo</b> weakens a rival without a war. At the <b>World Council</b>, every country votes on resolutions: sanctions, peacekeepers, truce, nuclear ban… Your embassies and your influence give you votes. There is only one of each <b>great project</b> in the world: the first to finish keeps the bonus, and taking its capital means taking the project.</p>
+  <p>A <b>peace</b> can be white, paid for by one side, or come with the return of provinces. It is followed by a 24-hour truce. A war that lasts too long wears the population down.</p>
+  <h3>${ico('people-group')} Diplomacy and blocs</h3>
+  <p>Non-aggression pacts, peace treaties, resource aid and espionage. <b>Blocs</b> work like great alliances: shared vision, common treasury, private channel, and <b>collective defence</b> — attacking one member means attacking the whole bloc.</p>
+  <h3>${ico('keyboard')} Shortcuts</h3>
+  <table class="wf-table"><tbody>
+    <tr><td>Drag (left-click)</td><td>Move the map</td></tr>
+    <tr><td>Drag (right-click) or Shift + drag</td><td>Rotate / tilt</td></tr>
+    <tr><td>Wheel</td><td>Zoom</td></tr>
+    <tr><td>WASD / arrows, E / R</td><td>Move, rotate</td></tr>
+    <tr><td>Right-click (army selected)</td><td>Movement order</td></tr>
+    <tr><td>Double-click</td><td>Centre and zoom in</td></tr>
+    <tr><td>Esc</td><td>Cancel the current order / deselect</td></tr>
+    <tr><td>1 to 9</td><td>Open the panels</td></tr>
+  </tbody></table>
+  <h3>${ico('book')} Unit encyclopedia</h3>
+  <table class="wf-table petit"><thead><tr><th>Unit</th><th class="num">Land</th><th class="num">Air</th><th class="num">Sea</th><th class="num">Def.</th><th class="num">HP</th><th class="num">Spd.</th></tr></thead><tbody>
+  ${u.map(x => `<tr><td>${ico(x.icone)} ${esc(x.nom)}</td><td class="num">${x.att_sol}</td><td class="num">${x.att_air}</td><td class="num">${x.att_mer}</td><td class="num">${x.defense}</td><td class="num">${x.pv}</td><td class="num">${x.vitesse}</td></tr>`).join('')}
+  </tbody></table>
+  <h3>${ico('mountain')} Terrain types</h3>
+  <table class="wf-table petit"><thead><tr><th>Terrain</th><th class="num">Movement</th><th class="num">Defence</th></tr></thead><tbody>
+  ${S.defs.terrains.filter(t => t.terre).map(t => `<tr><td><span class="wf-carre" style="background:${t.couleur}"></span> ${esc(t.nom)}</td><td class="num">×${String(t.cout_mvt)}</td><td class="num">+${Math.round(t.defense * 100)} %</td></tr>`).join('')}
+  </tbody></table>
+  </div>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Administration (detenteur de la cle d'administration uniquement)
+// ══════════════════════════════════════════════════════════════════
+// Mise a jour depuis GitHub : S.maj = reponse de GET admin/maj (voir jeu.js).
+function blocMaj(S) {
+  const m = S.maj;
+  if (!m) return `<div class="wf-admin-actions"><button class="wf-btn petit secondaire" data-act="admin_maj_verifier">${ico('code-commit')} Check GitHub</button><small>Compares this version with the official repository TheSolar1/wfront.</small></div>`;
+  if (m.chargement) return `<p class="wf-note">${ico('rotate')} Checking…</p>`;
+  if (!m.autorise) return `<p class="wf-note">${ico('lock')} You need the “Mettre à jour WFront” permission (VEX › Admin › Rôles &amp; Plans).</p>`;
+  const e = m.etat || {};
+  let h = `<p class="wf-note">${ico('code-commit')} Current version: <b>${esc(m.local || '?')}</b></p>`;
+  if (m.en_cours) h += `<p class="wf-note">${ico('rotate')} ${esc(tr(e.message) || 'Update in progress…')}</p>`;
+  else if (e.etape === 'ok' || e.etape === 'erreur') h += `<p class="wf-note">${ico(e.etape === 'ok' ? 'circle-check' : 'triangle-exclamation')} Last update: ${esc(tr(e.message || ''))}</p>`;
+  if (!m.git) h += `<p class="wf-note">${ico('triangle-exclamation')} The server folder is not linked to GitHub.</p>`;
+  else if (!m.fetch_ok) h += `<p class="wf-note">${ico('triangle-exclamation')} GitHub unreachable.</p>`;
+  else if (m.modifs_locales) h += `<p class="wf-note">${ico('triangle-exclamation')} The server has ${m.modifs_locales} modified file(s) that are not on GitHub: update blocked so nothing is lost.</p>`;
+  if (m.nouveautes && m.nouveautes.length) h += `<table class="wf-table"><thead><tr><th>Change on GitHub</th><th>Author</th><th>Date</th></tr></thead><tbody>${m.nouveautes.map(c => `<tr><td>${esc(c.titre || '')}</td><td>${esc(c.auteur || '')}</td><td>${esc((c.date || '').slice(0, 16))}</td></tr>`).join('')}</tbody></table>`;
+  else if (m.git && m.fetch_ok) h += `<p class="wf-note">${ico('circle-check')} Already up to date with GitHub.</p>`;
+  h += `<div class="wf-admin-actions"><button class="wf-btn petit secondaire" data-act="admin_maj_verifier" ${m.en_cours ? 'disabled' : ''}>${ico('arrows-rotate')} Check</button>`;
+  if (m.nouveautes && m.nouveautes.length && !m.modifs_locales && !m.en_cours) h += `<button class="wf-btn petit danger" data-act="admin_maj_lancer">${ico('cloud-arrow-down')} Update</button>`;
+  return h + '</div>';
+}
+
+function panneauAdmin(S) {
+  const tous = [...S.pays.values()].sort((a, b) => a.id - b.id);
+  const vivants = tous.filter(p => !p.elimine);
+  const guerres = Object.keys(S.relations || {}).length;
+  return `<div class="wf-admin-grille">
+    <div class="wf-admin-stat"><b>${vivants.length}</b><small>nations</small></div>
+    <div class="wf-admin-stat"><b>${S.carte.terrain.length}</b><small>tiles (seed ${S.graine ?? '?'})</small></div>
+  </div>
+  ${titre('World', 'earth-europe')}
+  <div class="wf-admin-actions">
+    <button class="wf-btn petit secondaire" data-act="admin_paix">${ico('dove')} World peace</button>
+    <button class="wf-btn petit danger" data-act="admin_carte">${ico('arrows-rotate')} New map</button>
+  </div>
+  ${titre('Me', 'user-shield')}
+  <div class="wf-admin-actions">
+    <button class="wf-btn petit secondaire" data-act="admin_moi" ${S.moi ? '' : 'disabled'}>${ico('wand-magic-sparkles')} Give me everything (dev mode)</button>
+    <small>The maximum: all technologies and upgrades, 10 million of each resource, 100,000 of each element, 1,000 of each product.</small>
+  </div>
+  ${titre('Update', 'cloud-arrow-down')}
+  ${blocMaj(S)}
+  ${titre('World announcement', 'bullhorn')}
+  <div class="wf-form"><textarea id="admin-annonce" data-garder maxlength="300" placeholder="Message sent to all players"></textarea>
+  <button class="wf-btn" data-act="admin_annonce">${ico('bullhorn')} Publish</button></div>
+  ${titre('Nations', 'flag', `<small>${tous.length}</small>`)}
+  <table class="wf-table"><thead><tr><th>Nation</th><th>Player</th><th class="num">Prov.</th><th></th></tr></thead><tbody>
+  ${tous.map(p => `<tr><td>${drapeau(p, 20)} ${esc(p.nom)} ${p.elimine ? '<small>(wiped out)</small>' : ''}</td><td>${joueurDe(p)}</td><td class="num">${p.cases}</td>
+    <td class="num">
+      <button class="wf-btn-ic" data-act="voir" data-case="${p.capitale}" title="Show on the map">${ico('location-crosshairs')}</button>
+      <button class="wf-btn-ic" data-act="admin_donner_form" data-pays="${p.id}" title="Give resources">${ico('gift')}</button>
+      <button class="wf-btn-ic" data-act="admin_protection_form" data-pays="${p.id}" title="Protection">${ico('shield-halved')}</button>
+      <button class="wf-btn-ic danger" data-act="admin_supprimer" data-pays="${p.id}" title="Delete for good">${ico('trash')}</button></td></tr>`).join('')}
+  </tbody></table>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Fabrication : raffinerie (tableau periodique), fabrique, produits
+// ══════════════════════════════════════════════════════════════════
+// Famille d'un element : la ressource dont on le tire.
+const FAMILLES = { 1: ['Ores', '#94a3b8'], 2: ['Rare minerals', '#a855f7'], 3: ['Uranium', '#22c55e'], 4: ['Meteorite', '#f43f5e'] };
+
+export function nomObjet(S, id) {
+  return S.defs.elements.find(e => e.id === id)?.nom || S.defs.minerais.find(x => x.id === id)?.nom
+    || S.defs.produits.find(x => x.id === id)?.nom || id;
+}
+
+/** Quantite possedee : les minerais sont des ressources de base, le reste est dans le stock. */
+function possede(S, id) {
+  const i = S.defs.index_minerais?.[id];
+  return i != null ? (S.moi?.res?.[i] || 0) : (S.moi?.stock?.[id] || 0);
+}
+
+/** Case du tableau periodique (ligne, colonne) d'un numero atomique. */
+function posTableau(z) {
+  if (z === 1) return [1, 1];
+  if (z === 2) return [1, 18];
+  if (z <= 4) return [2, z - 2];
+  if (z <= 10) return [2, z + 8];
+  if (z <= 12) return [3, z - 10];
+  if (z <= 18) return [3, z];
+  if (z <= 36) return [4, z - 18];
+  if (z <= 54) return [5, z - 36];
+  if (z <= 56) return [6, z - 54];
+  if (z <= 71) return [9, z - 54];
+  if (z <= 86) return [6, z - 68];
+  if (z <= 88) return [7, z - 86];
+  if (z <= 103) return [10, z - 86];
+  return [7, z - 100];
+}
+
+/** Pastille d'une matiere demandee : verte si on l'a, rouge sinon. */
+function puceMatiere(S, id, q) {
+  const ok = possede(S, id) + 1e-6 >= q;
+  const el = S.defs.elements.find(e => e.id === id);
+  const mi = S.defs.minerais.find(x => x.id === id);
+  const pr = !el && !mi ? S.defs.produits.find(x => x.id === id) : null;
+  const label = el ? `<b class="wf-symbole" style="--c:${FAMILLES[el.categorie][1]}">${esc(el.id)}</b>`
+    : mi ? `${ico(mi.icone, '', `color:${mi.couleur}`)}${esc(mi.nom.replace('Ore ', 'minerai '))}`
+      : `${blason(pr, 20)}${esc(pr?.nom || id)}`;
+  const ou = el ? `to refine (${fmt(el.qte)} ${el.minerai.replace('minerai_', 'minerai ')} each)`
+    : mi ? 'extracted by your mines and quarries' : pr ? `to craft (level ${pr.niveau})` : '';
+  return `<span class="wf-fab-puce ${ok ? 'ok' : 'manque'}" title="${esc(nomObjet(S, id))} : ${fmt(possede(S, id), 1)} / ${fmt(q, 1)}${ok ? '' : ' · ' + ou}">${fmt(q, 1)} ${label}</span>`;
+}
+
+/** Prix au marche d'un element ou d'un produit, au cours du jour. */
+export function prixCours(S, id) {
+  const base = S.defs.elements.find(e => e.id === id)?.prix ?? S.defs.produits.find(p => p.id === id)?.prix ?? 0;
+  return base * (S.cours?.[id] ?? 1);
+}
+
+/** Bonus que donnent les produits en stock (meme calcul que fabrication.rs). */
+function bonusActifs(S) {
+  const tot = {};
+  for (const p of S.defs.produits) {
+    if (!p.effet) continue;
+    const v = Math.min(p.effet.max, possede(S, p.id) * p.effet.par_unite);
+    if (v > 0) tot[p.effet.type] = (tot[p.effet.type] || 0) + v;
+  }
+  return tot;
+}
+const NOMS_EFFETS = {
+  attaque: ['Losses when attacking', 'person-military-pointing', v => `−${Math.round(v * 100)} %`],
+  defense: ['Losses of your invaders', 'shield-halved', v => `+${Math.round(v * 100)} %`],
+  troupes: ['Maximum troops', 'person-military-rifle', v => `+${Math.round(v * 100)} %`],
+  construction: ['Construction speed', 'helmet-safety', v => `+${Math.round(v * 100)} %`],
+  electricite: ['Electricity', 'bolt', v => `+${Math.round(v)}`],
+  croissance: ['Population growth', 'people-group', v => `+${Math.round(v * 100)} %`],
+  invention: ['Laboratory breakthroughs', 'flask', v => `+${Math.round(v * 100)} %`],
+  interception: ['Missiles shot down', 'crosshairs', v => `+${Math.round(v * 100)} %`],
+  credits: ['Credits', 'coins', v => `+${Math.round(v * 100)} %`],
+};
+
+/** Duree d'un lot (jeu.rs duree_lot) : les grandes series vont plus vite a l'unite. */
+const dureeLot = (unite, q) => unite * Math.pow(Math.max(1, q), 0.75);
+
+/** Niveau d'un atelier (comme jeu.rs) : sans raffinerie, le complexe
+ *  industriel raffine deux fois moins vite. */
+function niveauAtelier(S, atelier) {
+  const n = S.moi.bilan.niv || {};
+  if (atelier === 'raffinerie') return (n.raffinerie || 0) > 0 ? n.raffinerie : (n.usine || 0) * 0.5;
+  return n.usine || 0;
+}
+
+function vitesseAtelier(S, atelier) {
+  const m = S.moi;
+  return niveauAtelier(S, atelier) * m.bilan.elec_ratio * (1 + 0.07 * (m.mods.robotique || 0));
+}
+
+/** Lignes des deux ateliers : elles tournent en parallele (une par niveau
+ *  d'atelier), les automatiques recommencent seules et se reglent ici. */
+function fileFabrication(S) {
+  const m = S.moi;
+  const liste = m.fabrications || [];
+  if (!liste.length) return '';
+  const places = { raffinerie: Math.min(S.defs.lignes_max, Math.ceil(niveauAtelier(S, 'raffinerie'))), fabrique: Math.min(S.defs.lignes_max, Math.ceil(niveauAtelier(S, 'fabrique'))) };
+  const occupees = { raffinerie: 0, fabrique: 0 };
+  const actives = { raffinerie: 0, fabrique: 0 };
+  for (const f of liste) if (f.paye && actives[f.atelier] < places[f.atelier]) actives[f.atelier]++;
+  const lignes = liste.map(f => {
+    let etat;
+    if (!f.paye) etat = f.cible > 0 && possede(S, f.objet) >= f.cible ? `stock reached (${fmt(f.cible)})` : 'waiting for its materials';
+    else if (occupees[f.atelier] < places[f.atelier]) { occupees[f.atelier]++; etat = null; }
+    else etat = 'waiting for a free line';
+    // Toute la puissance de l'atelier est partagee entre les lignes actives.
+    const v = vitesseAtelier(S, f.atelier) / Math.max(1, actives[f.atelier]);
+    const temps = etat ? etat : (v > 0 ? duree(f.reste / v / S.vitesse) : 'stopped (electricity)');
+    return `<div class="wf-fab-cmd ${f.auto ? 'auto' : ''} ${etat ? 'attente' : ''}">
+      ${ico(f.atelier === 'raffinerie' ? 'flask-vial' : 'industry')}
+      <span class="wf-fab-cmd-nom">${f.auto ? ico('arrows-rotate') + ' ' : ''}${f.qte} × ${esc(nomObjet(S, f.objet))}</span>
+      <span class="wf-fab-cmd-temps">${temps}</span>
+      <button class="wf-btn-ic" data-act="annuler_fab" data-id="${f.id}" title="Stop the line (materials returned)">${ico('xmark')}</button>
+      ${!etat ? barre(1 - f.reste / f.total) : ''}
+      <div class="wf-fab-reglages">
+        <label><input type="checkbox" data-act="regler_fab" data-id="${f.id}" data-champ="auto" ${f.auto ? 'checked' : ''}> continuous</label>
+        · batch <input type="number" min="1" max="1000" value="${f.qte}" id="lot-${f.id}" class="wf-qte" data-garder>
+        · stop at <input type="number" min="0" value="${f.cible || ''}" placeholder="∞" id="cible-${f.id}" class="wf-qte" data-garder> in stock
+        <button class="wf-lien" data-act="regler_fab" data-id="${f.id}" data-champ="valeurs">Apply</button>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="wf-fab-lignes-tete"><span>${ico('flask-vial')} Refinery: ${occupees.raffinerie} / ${places.raffinerie} lines · ${ico('industry')} Complex: ${occupees.fabrique} / ${places.fabrique} lines</span><small>one line per workshop level</small></div>
+    <div class="wf-fab-file">${lignes}</div>`;
+}
+
+/** Case « en continu » + stock vise, sous les boutons Raffiner / Fabriquer. */
+function controleAuto(prefixe, S) {
+  return `<div class="wf-fab-auto">
+    <label><input type="checkbox" id="${prefixe}-auto" data-garder ${S[prefixe + 'Auto'] ? 'checked' : ''} data-act="fab_auto" data-cle="${prefixe}Auto"> ${ico('arrows-rotate')} Automate (starts again on its own)</label>
+    <label>up to <input type="number" id="${prefixe}-cible" min="0" placeholder="∞" class="wf-qte" data-garder value="${S[prefixe + 'Target'] || ''}"> in stock</label>
+  </div>`;
+}
+
+function controleQte(id, valeur, presets) {
+  return `<div class="wf-fab-qte">
+    <span>Quantity</span>
+    <input type="number" id="${id}" min="1" max="1000" value="${valeur}" class="wf-qte" data-garder>
+    ${presets.map(v => `<button class="wf-chip" data-act="fab_qte" data-champ="${id}" data-v="${v}">${v}</button>`).join('')}
+  </div>`;
+}
+
+function ongletRaffinerie(S) {
+  const m = S.moi;
+  const niv = m.bilan.niv.raffinerie || 0;
+  const q = Math.max(1, Math.min(1000, +S.qteRaf || 10));
+  const choisi = S.defs.elements.find(e => e.id === (S.fabElement || 'Fe'));
+  let html = `<div class="wf-fab-minerais">${S.defs.minerais.map(mi => `<div class="wf-fab-minerai" style="--c:${mi.couleur}" title="${esc(mi.desc)}">
+      ${ico(mi.icone)}<div><b>${fmt(possede(S, mi.id))}</b><small>${esc(mi.nom)}</small></div></div>`).join('')}</div>`;
+  if (!niv) html += (m.bilan.niv.usine || 0)
+    ? `<div class="wf-info">${ico('circle-info')} Without a refinery, your industrial complex refines by itself, twice as slowly. A <b>refinery</b> speeds everything up.</div>`
+    : `<div class="wf-avert">${ico('triangle-exclamation')} Build an <b>industrial complex</b> (or a refinery) to turn your ores into elements.</div>`;
+
+  // Tableau periodique
+  html += `<div class="wf-periodique">${S.defs.elements.map(e => {
+    const [l, c] = posTableau(e.z);
+    const n = possede(S, e.id);
+    return `<button class="wf-elem ${n > 0 ? 'possede' : ''} ${e.id === choisi.id ? 'choisi' : ''}" style="--c:${FAMILLES[e.categorie][1]};grid-row:${l};grid-column:${c}"
+      data-act="fab_element" data-objet="${e.id}" title="${esc(e.nom)} · ${FAMILLES[e.categorie][0].toLowerCase()}${n > 0 ? ` · ${fmt(n, 1)} in stock` : ''}">
+      <small>${e.z}</small><b>${esc(e.id)}</b>${n > 0 ? `<i>${fmt(n, n < 10 ? 1 : 0)}</i>` : ''}</button>`;
+  }).join('')}
+    <div class="wf-periodique-renvoi" style="grid-row:6;grid-column:3">57-71</div>
+    <div class="wf-periodique-renvoi" style="grid-row:7;grid-column:3">89-103</div>
+  </div>
+  <div class="wf-legende">${Object.values(FAMILLES).map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`;
+
+  // Fiche de l'element choisi
+  const parUnite = choisi.qte;
+  const peut = Math.floor(possede(S, choisi.minerai) / parUnite);
+  const ok = niv > 0 && peut >= q;
+  const temps = dureeLot(choisi.temps, q) / Math.max(0.01, vitesseAtelier(S, 'raffinerie') || niv || 1) / S.vitesse;
+  html += `<div class="wf-fab-fiche" style="--c:${FAMILLES[choisi.categorie][1]}">
+    <div class="wf-fab-fiche-symbole"><small>${choisi.z}</small><b>${esc(choisi.id)}</b></div>
+    <div class="wf-fab-fiche-corps">
+      <h4>${esc(choisi.nom)} <span class="wf-puce">${FAMILLES[choisi.categorie][0]}</span></h4>
+      <p>${fmt(possede(S, choisi.id), 1)} in stock · buyback ${fmt(choisi.prix)} ${ico('coins')}${choisi.demi_vie ? ` · ${ico('hourglass-half')} decays (half-life ${duree(choisi.demi_vie / S.vitesse)})` : ''}</p>
+      <div class="wf-fab-recette">${puceMatiere(S, choisi.minerai, parUnite * q)} ${ico('arrow-right')} <b>${q} ${esc(choisi.id)}</b> · ${ico('clock')} ${duree(temps)}</div>
+      ${controleQte('qte-raf', q, [1, 10, 50, 100])}
+      ${controleAuto('raf', S)}
+      <div class="wf-boutons">
+        <button class="wf-btn" data-act="raffiner" data-objet="${choisi.id}" ${ok || (niv > 0 && S.rafAuto) ? '' : 'disabled'}>${ico(S.rafAuto ? 'arrows-rotate' : 'flask-vial')} ${S.rafAuto ? 'Start the line' : 'Refine'} ${q} ${esc(choisi.id)}</button>
+        <small>${niv ? `You can refine ${fmt(peut)} with your ore.` : ''}</small>
+      </div>
+    </div>
+  </div>`;
+  return html;
+}
+
+/** Table de fabrication (facon Minecraft, mais sans forme imposee) : on pose
+ *  des quantites de materiaux sur 9 cases ; si la combinaison correspond a
+ *  une recette (ou a un multiple exact), le resultat apparait. */
+export function recetteDeTable(S) {
+  const t = S.table || [];
+  if (!t.length) return null;
+  for (const p of S.defs.produits) {
+    if (p.entrees.length !== t.length) continue;
+    let k = null;
+    const ok = p.entrees.every(([id, n]) => {
+      const c = t.find(x => x.id === id);
+      if (!c) return false;
+      const r = c.q / n;
+      if (!Number.isInteger(r) || r < 1 || (k !== null && r !== k)) return false;
+      k = r;
+      return true;
+    });
+    if (ok) return { p, k };
+  }
+  return null;
+}
+
+/** Couleur des produits selon leur niveau (1 gris … 8 or) : on les
+ *  distingue d'un coup d'oeil. */
+export const COULEURS_NIVEAU = ['#64748b', '#64748b', '#16a34a', '#0d9488', '#2563eb', '#4f46e5', '#9333ea', '#db2777', '#d97706'];
+
+/** Blason d'un produit : forme selon le niveau (rond, carre, hexagone,
+ *  octogone, etoile), degrade propre au produit (teinte tiree de son id)
+ *  autour de la couleur du niveau, symbole blanc. `taille` en px. */
+export function blason(pr, taille = 34) {
+  if (!pr) return `<span class="wf-blason n1" style="--t:${taille}px;--c1:#94a3b8;--c2:#475569">${ico('box')}</span>`;
+  let h = 0;
+  for (const ch of pr.id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const base = COULEURS_NIVEAU[pr.niveau] || COULEURS_NIVEAU[1];
+  return `<span class="wf-blason n${pr.niveau}" style="--t:${taille}px;--c1:${melangerTeinte(base, h, 0.35, 1.25)};--c2:${melangerTeinte(base, h, 0.2, 0.6)}" title="${esc(pr.nom)} · level ${pr.niveau}">${ico(pr.icone || 'box')}</span>`;
+}
+
+/** Couleur `hex` tiree vers la teinte `h` (part `k`), eclaircie ou assombrie (`l`). */
+function melangerTeinte(hex, h, k, l) {
+  const n = parseInt(hex.slice(1), 16);
+  let [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const a = h / 60, x = 1 - Math.abs((a % 2) - 1);
+  const [tr, tg, tb] = a < 1 ? [1, x, 0] : a < 2 ? [x, 1, 0] : a < 3 ? [0, 1, x] : a < 4 ? [0, x, 1] : a < 5 ? [x, 0, 1] : [1, 0, x];
+  r = (r * (1 - k) + tr * 255 * k) * l; g = (g * (1 - k) + tg * 255 * k) * l; b = (b * (1 - k) + tb * 255 * k) * l;
+  return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+}
+
+function iconeObjet(S, id, grand = false) {
+  const el = S.defs.elements.find(e => e.id === id);
+  if (el) return `<b class="wf-symbole ${grand ? 'grand' : ''}" style="--c:${FAMILLES[el.categorie][1]}">${esc(el.id)}</b>`;
+  const pr = S.defs.produits.find(x => x.id === id);
+  return blason(pr, grand ? 44 : 34);
+}
+
+function ongletFabrique(S) {
+  const m = S.moi;
+  const nivMax = m.bilan.fab_max || 0;
+  const table = S.table || [];
+  const trouve = recetteDeTable(S);
+  const pose = id => table.find(x => x.id === id)?.q || 0;
+  let html = nivMax ? `<p class="wf-note">${ico('industry')} Industrial complex level <b>${nivMax}</b>: recipes up to level ${nivMax}. Levels 6 to 8 (up to the black hole) need the “Great works” technology.</p>`
+    : `<div class="wf-avert">${ico('triangle-exclamation')} Build an <b>industrial complex</b> (left-click one of your tiles › Industry): it makes everything, using the elements from the refinery.</div>`;
+
+  // ── La table ──
+  const cases = Array.from({ length: 9 }, (_, k) => table[k]);
+  let resultat = `<div class="wf-table-case resultat vide">?</div>`;
+  let bouton = '';
+  if (trouve) {
+    const { p, k } = trouve;
+    const ok = p.niveau <= nivMax && p.entrees.every(([id, n]) => possede(S, id) + 1e-6 >= n * k);
+    resultat = `<div class="wf-table-case resultat trouve" title="${esc(p.desc)}${p.effet ? ' · ' + esc(p.effet.texte) : ''}">${iconeObjet(S, p.id, true)}<i>${fmt(p.sortie * k)}</i></div>`;
+    bouton = `<b>${esc(p.nom)}</b>
+      <small>${p.niveau > nivMax ? `${ico('lock')} Industrial complex level ${p.niveau} required` : `${ico('clock')} ${duree(dureeLot(p.temps, k) / Math.max(0.01, vitesseAtelier(S, 'fabrique') || 1) / S.vitesse)}`}</small>
+      ${controleAuto('fab', S)}
+      <button class="wf-btn" data-act="table_fabriquer" ${p.niveau <= nivMax ? '' : 'disabled'}>${ico(S.fabAuto ? 'arrows-rotate' : 'hammer')} ${S.fabAuto ? 'Start the line' : 'Craft'}</button>`;
+  } else if (table.length) {
+    bouton = `<small>${ico('circle-question')} No recipe with these materials.</small>`;
+  }
+  html += `<div class="wf-etabli">
+    <div class="wf-table-grille">${cases.map((c, k) => c
+      ? `<button class="wf-table-case ${possede(S, c.id) + 1e-6 >= c.q ? '' : 'manque'}" data-act="table_retirer" data-k="${k}" title="${esc(nomObjet(S, c.id))}: click to take some back">${iconeObjet(S, c.id)}<i>${fmt(c.q)}</i></button>`
+      : `<div class="wf-table-case vide"></div>`).join('')}</div>
+    <div class="wf-table-fleche">${ico('arrow-right')}</div>
+    <div class="wf-table-sortie">${resultat}<div class="wf-table-info">${bouton}</div></div>
+  </div>
+  <div class="wf-table-outils">
+    <span>Place by</span>${[1, 5, 10].map(v => `<button class="wf-chip ${(S.tablePas || 1) === v ? 'actif' : ''}" data-act="table_pas" data-v="${v}">${v}</button>`).join('')}
+    <span class="wf-espace"></span>
+    ${table.length ? `<button class="wf-btn petit secondaire" data-act="table_vider">${ico('broom')} Clear the table</button>` : ''}
+  </div>`;
+
+  // ── Inventaire ──
+  const inventaire = [...S.defs.elements.map(e => e.id), ...S.defs.produits.map(p => p.id)].filter(id => possede(S, id) - pose(id) > 1e-6);
+  html += titre('Your materials', 'boxes-stacked', '<small>click to place on the table</small>');
+  html += inventaire.length ? `<div class="wf-inventaire">${inventaire.map(id => `<button class="wf-table-case" data-act="table_poser" data-objet="${id}" title="${esc(nomObjet(S, id))}">
+      ${iconeObjet(S, id)}<i>${fmt(possede(S, id) - pose(id), possede(S, id) < 10 ? 1 : 0)}</i></button>`).join('')}</div>`
+    : vide('No materials: refine your ores in the Refinery tab.', 'flask-vial');
+
+  // ── Livre de recettes ──
+  const niv = Math.max(1, Math.min(8, +S.fabNiveau || Math.max(1, nivMax)));
+  const q = Math.max(1, Math.min(1000, +S.qteFab || 1));
+  const filtre = (S.fabFiltre || '').trim().toLowerCase();
+  html += titre('Recipe book', 'book', `<small>${S.defs.produits.length} recipes</small>`);
+  html += `<div class="wf-livre-outils">
+    <input type="search" id="fab-filtre" data-filtre="fabFiltre" data-cible=".wf-livre-ligne" placeholder="Search for a recipe (steel, black hole, electricity…)" value="${esc(S.fabFiltre || '')}" data-garder>
+    ${controleQte('qte-fab', q, [1, 5, 10, 25])}
+  </div>`;
+  html += `<div class="wf-fab-niveaux">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button class="wf-chip ${n === niv && !filtre ? 'actif' : ''} ${n > nivMax ? 'verrou' : ''}" data-act="fab_niveau" data-niveau="${n}">${n > nivMax ? ico('lock') : ''}Lvl ${n}</button>`).join('')}</div>`;
+  const recettes = S.defs.produits.filter(p => filtre ? true : p.niveau === niv);
+  html += `<div class="wf-livre">${recettes.map(p => {
+    const ok = p.niveau <= nivMax && p.entrees.every(([id, n]) => possede(S, id) + 1e-6 >= n * q);
+    const cherche = (p.nom + ' ' + p.desc + ' ' + (p.effet?.texte || '')).toLowerCase();
+    return `<div class="wf-livre-ligne ${ok ? 'faisable' : ''} ${p.niveau > nivMax ? 'verrou' : ''}" data-nom="${esc(cherche)}" ${filtre && !cherche.includes(filtre) ? 'hidden' : ''}>
+      <div class="wf-livre-sortie">${iconeObjet(S, p.id)}<div><b>${esc(p.nom)}</b> <small>lvl ${p.niveau} · → ${fmt(p.sortie * q)}${possede(S, p.id) > 0 ? ` · ${fmt(possede(S, p.id), 1)} in stock` : ''}</small>
+        ${p.effet ? `<div class="wf-effet">${ico('star')} ${esc(p.effet.texte)}</div>` : ''}
+        ${debloque(S, p.id).length ? `<div class="wf-effet">${ico('unlock')} Unlocks: ${esc(debloque(S, p.id).join(', '))}</div>` : ''}</div></div>
+      <span class="wf-fab-recette">${p.entrees.map(([id, n]) => puceMatiere(S, id, n * q)).join('')}</span>
+      <span class="wf-livre-boutons">
+        <button class="wf-btn petit" data-act="fab_direct" data-objet="${p.id}" ${p.niveau <= nivMax ? '' : 'disabled'} title="${ok ? `Craft ${q} times with what you have` : 'Materials are missing: they will be refined and crafted automatically with your ore'}">${ico(ok ? 'hammer' : 'sitemap')} Craft</button>
+        <button class="wf-btn-ic" data-act="table_remplir" data-objet="${p.id}" title="Place on the table">${ico('table-cells')}</button>
+      </span>
+    </div>`;
+  }).join('')}</div>
+  <p class="wf-note">${ico('circle-info')} <b>Craft</b> uses what you have. If elements or intermediate products are missing, they are refined and crafted automatically with your ore, step by step.</p>`;
+  return html;
+}
+
+function ongletProduits(S) {
+  const m = S.moi;
+  const produits = S.defs.produits.filter(p => possede(S, p.id) > 0);
+  const elements = S.defs.elements.filter(e => possede(S, e.id) > 0);
+  const bonus = bonusActifs(S);
+  let html = titre('Bonuses from your products', 'star', '<small>as long as you keep them</small>');
+  html += Object.keys(bonus).length ? `<div class="wf-admin-grille">${Object.entries(bonus).map(([k, v]) => {
+    const [nom, ic, f] = NOMS_EFFETS[k] || [k, 'star', x => x];
+    return `<div class="wf-admin-stat">${ico(ic)} <b>${f(v)}</b><small>${nom}</small></div>`;
+  }).join('')}</div>` : vide('No bonus: many products give permanent bonuses (weapons, robots, power plants, medicines…). See the recipe book.', 'star');
+  html += titre('Products', 'boxes-stacked', `<small>${produits.length}</small>`);
+  html += produits.length ? `<div class="wf-fab-cartes">${produits.map(p => {
+    const n = possede(S, p.id);
+    const arme = ['bombe_trou_noir', 'bombe_antimatiere', 'generateur_point_zero'].includes(p.id);
+    return `<div class="wf-fab-carte">
+      <div class="wf-fab-carte-tete">${blason(p, 42)}<div><b>${esc(p.nom)}</b><small>× ${fmt(n, 1)} · sells for ${fmt(prixCours(S, p.id))} ${ico('coins')} each</small></div></div>
+      ${p.effet ? `<div class="wf-effet">${ico('star')} ${esc(p.effet.texte)}</div>` : ''}
+      ${debloque(S, p.id).length ? `<div class="wf-effet">${ico('unlock')} Unlocks: ${esc(debloque(S, p.id).join(', '))}</div>` : ''}
+      <div class="wf-fab-carte-pied">
+        ${arme ? `<button class="wf-btn petit danger" data-act="ordre_special" data-objet="${p.id}">${ico('crosshairs')} Launch</button>` : '<span></span>'}
+        <span class="wf-boutons"><button class="wf-btn petit secondaire" data-act="vendre_objet" data-objet="${p.id}" data-qte="1">Sell 1</button>
+        ${n >= 2 ? `<button class="wf-btn petit secondaire" data-act="vendre_objet" data-objet="${p.id}" data-qte="${Math.floor(n)}">All</button>` : ''}</span>
+      </div></div>`;
+  }).join('')}</div>` : vide('Nothing yet: place an order in the Order tab.', 'gears');
+  html += titre('Elements', 'atom', `<small>${elements.length} / 118</small>`);
+  html += elements.length ? `<div class="wf-fab-elements">${elements.map(e => `<span class="wf-fab-puce ok" title="${esc(e.nom)}">
+      <b class="wf-symbole" style="--c:${FAMILLES[e.categorie][1]}">${esc(e.id)}</b> ${fmt(possede(S, e.id), 1)}${e.demi_vie ? ' ' + ico('hourglass-half') : ''}</span>`).join('')}</div>`
+    : vide('No elements: refine your ores in the Refinery tab.', 'flask-vial');
+  return html;
+}
+
+function panneauFabrication(S) {
+  const m = S.moi;
+  if (!m) return vide('Found your nation to start crafting.', 'flag');
+  const onglet = S.fabOnglet || 'commander';
+  const onglets = [['commander', 'Order', 'cart-flatbed'], ['produits', 'My products', 'boxes-stacked'], ['raffinerie', 'Refinery', 'flask-vial'], ['fabrique', 'Recipes', 'industry']];
+  const html = `<div class="wf-segment wf-fab-onglets">${onglets.map(([id, nom, ic]) => `<button class="${id === onglet ? 'actif' : ''}" data-act="fab_onglet" data-onglet="${id}">${ico(ic)}<span>${nom}</span></button>`).join('')}</div>`
+    + fileFabrication(S)
+    + (onglet === 'commander' ? ongletCommander(S) : onglet === 'raffinerie' ? ongletRaffinerie(S) : onglet === 'fabrique' ? ongletFabrique(S) : ongletProduits(S));
+  return html;
+}
+
+/** Minerais necessaires pour n exemplaires (toute la chaine, sans compter
+ *  le stock) : { minerai: quantite }. Memorise par produit. */
+function besoinMinerai(S, id, n = 1) {
+  const memo = S._besoins ??= new Map();
+  const cle = id + '|' + n;
+  if (memo.has(cle)) return memo.get(cle);
+  const acc = {};
+  const parcourir = (x, q, prof) => {
+    if (prof > 30) return;
+    const e = S.defs.elements.find(y => y.id === x);
+    if (e) { if (e.minerai) acc[e.minerai] = (acc[e.minerai] || 0) + Math.ceil(q) * e.qte; return; }
+    const p = S.defs.produits.find(y => y.id === x);
+    if (!p) return;
+    const lots = Math.ceil(q / p.sortie);
+    for (const [i, k] of p.entrees) parcourir(i, k * lots, prof + 1);
+  };
+  parcourir(id, n, 0);
+  memo.set(cle, acc);
+  return acc;
+}
+
+const ARMES_SPECIALES = ['explosifs', 'ogive_nucleaire', 'ogive_h', 'bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero'];
+
+/** Commander : on choisit le produit fini, l'usine prepare toute seule ce
+ *  qu'il faut (raffinage des elements compris). */
+function ongletCommander(S) {
+  const m = S.moi, b = m.bilan;
+  const complexe = b.niv?.usine || 0;
+  const fabMax = b.fab_max || 0;
+  const groupes = new Map();
+  const ajouter = (cle, nom, ic, p) => { if (!groupes.has(cle)) groupes.set(cle, { nom, ic, l: [] }); groupes.get(cle).l.push(p); };
+  for (const p of S.defs.produits) {
+    if (debloque(S, p.id).length) ajouter('debloque', 'Unlock buildings and equipment', 'unlock', p);
+    else if (ARMES_SPECIALES.includes(p.id)) ajouter('armes', 'Special weapons', 'radiation', p);
+    else if (p.effet) { const [nom, ic] = NOMS_EFFETS[p.effet.type] || [p.effet.type, 'star']; ajouter('e:' + p.effet.type, 'Bonus: ' + nom.toLowerCase(), ic, p); }
+  }
+  const ULTIMES = ['ogive_nucleaire', 'ogive_h', 'bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero'];
+  const finale = S.moi?.techs?.includes(S.defs.tech_finale);
+  const carte = p => {
+    const ultime = ULTIMES.includes(p.id) && !finale;
+    const verrou = p.niveau > fabMax || ultime;
+    const besoin = besoinMinerai(S, p.id, p.sortie || 1);
+    const assez = Object.entries(besoin).every(([mi, q]) => possede(S, mi) >= q);
+    const lignes = Object.entries(besoin).map(([mi, q]) => {
+      const d = S.defs.minerais.find(x => x.id === mi);
+      return `<span class="${possede(S, mi) >= q ? '' : 'neg'}">${ico(d?.icone)} ${fmt(q)}</span>`;
+    }).join('');
+    const n = possede(S, p.id);
+    return `<div class="wf-cmd ${verrou ? 'verrou' : ''}" title="${esc(p.desc || '')}">
+      <div class="wf-fab-carte-tete">${blason(p, 40)}<div><b>${esc(p.nom)}</b><small>${n ? `× ${fmt(n, 1)} in stock · ` : ''}complex lvl ${p.niveau}</small></div></div>
+      ${p.effet ? `<div class="wf-effet">${ico('star')} ${esc(p.effet.texte)}</div>` : ''}
+      ${debloque(S, p.id).length ? `<div class="wf-effet">${ico('unlock')} Unlocks: ${esc(debloque(S, p.id).join(', '))}</div>` : ''}
+      <div class="wf-cmd-besoin" title="Ore for the whole chain (refining included)">${lignes || '<span>—</span>'}</div>
+      <div class="wf-cmd-pied">${ultime ? `<small>${ico('lock')} Final technology “Nuclear deterrence” required (whole tree)</small>`
+        : verrou ? `<small>${ico('lock')} Industrial complex level ${p.niveau} required</small>`
+        : [1, 5, 10].map(q => `<button class="wf-btn petit ${q === 1 ? '' : 'secondaire'}" data-act="commander" data-objet="${p.id}" data-q="${q}" ${complexe && (q > 1 || assez) ? '' : 'disabled'}>${q === 1 ? ico('gears') + ' Craft' : '× ' + q}</button>`).join('')}</div>
+    </div>`;
+  };
+  return `${complexe ? '' : `<div class="wf-avert">${ico('triangle-exclamation')} Build an <b>industrial complex</b> (left-click one of your tiles › Industry): it makes everything, and refines ores by itself (a refinery speeds it up).</div>`}
+  <p class="wf-aide">Choose what you want: the factory prepares by itself the metals and elements it needs from your ores. The cost shown is the total ore for the whole chain. The refinery and detailed recipes are in the “Refinery” and “Recipes” tabs.</p>
+  ${[...groupes.values()].map(g => `${titre(g.nom, g.ic, `<small>${g.l.length}</small>`)}<div class="wf-cmd-grille">${g.l.sort((a, c) => a.niveau - c.niveau).map(carte).join('')}</div>`).join('')}`;
+}
+
+
+// ══════════════════════════════════════════════════════════════════
+// TVA : la principale source de credits. Les employes (commerces,
+// services, industrie) creent de l'activite ; l'Etat en preleve la TVA.
+// Au-dela de 20 %, des actifs ne veulent plus travailler : chomage.
+// ══════════════════════════════════════════════════════════════════
+function participationTva(t) { return Math.min(1, Math.max(0.15, 1 - 2.2 * Math.max(0, t - 0.2))); }
+
+/** Estimation (memes formules que le serveur) pour un taux de TVA donne. */
+function estimerTva(S, t) {
+  const b = S.moi.bilan;
+  const civils = Math.max(0, b.actifs - b.soldats - b.recrues);
+  const dispo = civils * participationTva(t);
+  const trav = Math.min(dispo, b.emplois);
+  const prive = (dispo - trav) * 0.92;
+  const cc = b.niv?.centre_commercial || 0;
+  const activite = prive / 1000 * (1 + Math.min(1, 0.05 * cc)) + trav / 1000 * 2 + 12 * cc * (b.emplois > 0 ? Math.min(1, dispo / b.emplois) : 1);
+  return { recettes: activite * t, chomage: civils > 0 ? (civils - trav - prive) / civils : 0, travail: b.emplois > 0 ? Math.min(1, dispo / b.emplois) : 1 };
+}
+
+/** Apercu en direct pendant qu'on deplace le curseur de TVA. */
+export function apercuTva(S, pct) {
+  if (!S.moi) return '';
+  const e = estimerTva(S, pct / 100);
+  return `Revenue: <b>${fmt(e.recettes * S.vitesse, 1)}</b> credits/min · unemployment: <b class="${e.chomage > 0.15 ? 'neg' : ''}">${Math.round(e.chomage * 100)} %</b>${e.travail < 1 ? ` · <b class="neg">buildings at ${Math.round(e.travail * 100)} %</b>` : ''}`;
+}
+
+function blocTva(S) {
+  const m = S.moi, b = m.bilan;
+  const pct = Math.round((m.tva ?? 0.2) * 100);
+  // Curseur deplace mais pas encore applique : l'apercu suit le curseur.
+  const champ = typeof document !== 'undefined' && document.getElementById('tva-taux');
+  const vu = champ ? +champ.value : pct;
+  const h = (S.histo || []).filter(x => x.length > 10);
+  const maint = Date.now() / 1000;
+  const point = [maint, 0, 0, 0, 0, 0, b.chomage * 100, b.tva * 100, b.recettes_tva, m.res[0], b.prod[0] - b.conso[0]];
+  const serie = k => h.concat([point]).map(x => [x[0], x[k]]);
+  const faillite = m.res[0] <= 1 && b.prod[0] < b.conso[0];
+  return `${titre('Taxes: VAT', 'percent', `<small>${pct} %</small>`)}
+  <p class="wf-aide">Your inhabitants who work (shops, services, factories) create activity; the State takes VAT from it. The higher the VAT, the more you earn… up to a point: <b>above 20 %</b>, people no longer want to work for wages that are too low, <b>unemployment rises</b> and your buildings lack workers. Too high, and your revenue collapses: <b>bankruptcy</b>.</p>
+  ${faillite ? `<div class="wf-avert">${ico('triangle-exclamation')} Bankruptcy: the treasury is empty and you spend more than you earn. Cut your spending or adjust VAT.</div>` : ''}
+  <div class="wf-stats petit">
+    <div class="wf-stat">${ico('coins', '', 'color:#f59e0b')}<b>${signe(b.recettes_tva * S.vitesse)}</b><span>VAT revenue per minute</span></div>
+    <div class="wf-stat">${ico('chart-line')}<b>${fmt(b.activite * S.vitesse, 1)}</b><span>Taxable activity per minute</span></div>
+    <div class="wf-stat ${b.chomage > 0.15 ? 'alerte' : ''}">${ico('user-slash')}<b>${Math.round(b.chomage * 100)} %</b><span>Unemployment · ${nb(b.chomeurs)} out of work</span>${barre(b.chomage, b.chomage > 0.15 ? 'rouge' : '')}</div>
+    <div class="wf-stat">${ico('briefcase')}<b>${Math.round(b.participation * 100)} %</b><span>Working-age people willing to work</span></div>
+  </div>
+  <div class="wf-form">
+    <label>VAT rate: <b id="tva-val">${vu} %</b><input type="range" id="tva-taux" data-garder min="0" max="60" step="1" value="${pct}"></label>
+    <p class="wf-aide" id="tva-apercu">${apercuTva(S, vu)}</p>
+    <button class="wf-btn" data-act="tva">${ico('check')} Apply</button>
+  </div>
+  <h4 class="wf-graph-titre">Unemployment and VAT (%)</h4>
+  ${courbes([{ nom: 'Unemployment', couleur: '#dc2626', valeurs: serie(6) }, { nom: 'TVA', couleur: '#f59e0b', valeurs: serie(7) }], ' %')}
+  <h4 class="wf-graph-titre">VAT revenue and balance (credits/min)</h4>
+  ${courbes([{ nom: 'VAT revenue', couleur: '#f59e0b', valeurs: serie(8) }, { nom: 'Net', couleur: '#4fa553', valeurs: serie(10) }])}
+  <h4 class="wf-graph-titre">Credits in the treasury</h4>
+  ${courbes([{ nom: 'Credits', couleur: '#d99a1e', valeurs: serie(9) }])}
+  ${h.length < 1 ? `<p class="wf-aide">${ico('circle-info')} The charts fill up over time (one point every 2 hours).</p>` : ''}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Population : main-d'oeuvre, armee de citoyens, natalite, ages,
+// religions et revoltes (demographie.rs). 1 jour reel = 2 ans de jeu.
+// ══════════════════════════════════════════════════════════════════
+const COUL_POP = { travail: '#4fa553', chomage: '#a3c9a5', soldats: '#c0392b', recrues: '#e67e22', enfants: '#3b82f6', retraites: '#9ca3af' };
+
+function nb(n) { return fmt(Math.round(n || 0)); }
+
+/** Bonus de fecondite d'une prime (meme formule que le serveur). */
+function bonusPrime(v) { return 0.8 * (1 - Math.exp(-Math.max(0, v) / 15)); }
+
+/** Apercu d'une prime de natalite : naissances et cout par jour. */
+export function apercuPrime(S, v) {
+  const m = S.moi;
+  if (!m) return '';
+  const actuel = m.prime_natalite || 0;
+  const active = actuel > 0 && (m.cout_natalite || 0) > 0;
+  const base = active ? m.naissances / (1 + bonusPrime(actuel)) : m.naissances;
+  const n = base * (1 + bonusPrime(v));
+  return v > 0
+    ? `About <b>${nb(n)}</b> births a day (+${Math.round(bonusPrime(v) * 100)} %), for <b>${nb(n * v)}</b> credits a day.`
+    : `About <b>${nb(base)}</b> births a day, at no cost.`;
+}
+
+/** Courbes (SVG) : series = [{ nom, couleur, valeurs: [[t, v]...] }]. */
+function courbes(series, unite = '') {
+  const pts = series.flatMap(x => x.valeurs);
+  if (pts.length < 2) return '';
+  const W = 400, H = 150, g = 46, d = 8, h = 10, b = 22;
+  const t0 = Math.min(...pts.map(p => p[0])), t1 = Math.max(...pts.map(p => p[0]));
+  let v0 = Math.min(...pts.map(p => p[1])), v1 = Math.max(...pts.map(p => p[1]));
+  if (v1 - v0 < Math.max(1, v1 * 0.02)) { const c = (v0 + v1) / 2, e = Math.max(1, Math.abs(c) * 0.02); v0 = c - e; v1 = c + e; }
+  const X = t => g + (t - t0) / Math.max(1, t1 - t0) * (W - g - d);
+  const Y = v => H - b - (v - v0) / (v1 - v0) * (H - b - h);
+  const graduations = [v0, (v0 + v1) / 2, v1].map(v => `<line x1="${g}" x2="${W - d}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="wf-graph-grille"/>
+    <text x="${g - 6}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end">${fmt(v)}${unite}</text>`).join('');
+  const date = t => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const lignes = series.map(x => x.valeurs.length < 2 ? '' : `<polyline points="${x.valeurs.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="${x.couleur}" stroke-width="2" stroke-linejoin="round"/>`).join('');
+  return `<svg class="wf-graph" viewBox="0 0 ${W} ${H}" role="img">${graduations}${lignes}
+    <text x="${g}" y="${H - 6}">${date(t0)}</text><text x="${W - d}" y="${H - 6}" text-anchor="end">${date(t1)}</text></svg>
+    ${series.length > 1 ? `<div class="wf-graph-legende">${series.map(x => `<span><i style="background:${x.couleur}"></i>${esc(x.nom)}</span>`).join('')}</div>` : ''}`;
+}
+
+/** Pyramide des ages par tranches de 5 ans (hommes a gauche, femmes a droite). */
+function pyramideAges(ages) {
+  if (!ages || !ages.length) return '';
+  const tr = [];
+  for (let a = 0; a < 100; a += 5) tr.push(ages.slice(a, a + 5).reduce((x, y) => x + y, 0));
+  // Les femmes vivent un peu plus longtemps : leur part monte apres 50 ans.
+  const part = a => Math.min(0.75, 0.49 + 0.004 * Math.max(0, a - 50));
+  const max = Math.max(...tr.map((v, k) => Math.max(v * (1 - part(k * 5)), v * part(k * 5)))) || 1;
+  const W = 400, H = 230, m = W / 2, lh = (H - 24) / 20, demi = m - 40;
+  const barres = tr.map((v, k) => {
+    const y = H - 24 - (k + 1) * lh, f = v * part(k * 5), hm = v - f;
+    const wh = hm / max * demi, wf = f / max * demi;
+    return `<rect x="${(m - 20 - wh).toFixed(1)}" y="${(y + 1).toFixed(1)}" width="${wh.toFixed(1)}" height="${(lh - 2).toFixed(1)}" fill="#3b82f6" rx="1.5"/>
+      <rect x="${m + 20}" y="${(y + 1).toFixed(1)}" width="${wf.toFixed(1)}" height="${(lh - 2).toFixed(1)}" fill="#ec4899" rx="1.5"/>
+      ${k % 2 === 0 ? `<text x="${m}" y="${(y + lh - 3).toFixed(1)}" text-anchor="middle">${k * 5}</text>` : ''}`;
+  }).join('');
+  return `<svg class="wf-graph" viewBox="0 0 ${W} ${H}" role="img">${barres}
+    <text x="${m - 20}" y="${H - 6}" text-anchor="end">Men</text><text x="${m + 20}" y="${H - 6}">Women</text></svg>`;
+}
+
+/** Barre empilee : parts = [[nom, valeur, couleur]...]. */
+function empilee(parts) {
+  const total = parts.reduce((a, p) => a + Math.max(0, p[1]), 0) || 1;
+  return `<div class="wf-empile">${parts.filter(p => p[1] > 0).map(([n, v, c]) => `<i style="flex:${v};background:${c}" title="${esc(n)} : ${nb(v)}"></i>`).join('')}</div>
+    <div class="wf-graph-legende">${parts.map(([n, v, c]) => `<span><i style="background:${c}"></i>${esc(n)} <b>${nb(v)}</b> <small>${Math.round(v / total * 100)} %</small></span>`).join('')}</div>`;
+}
+
+function etapeFormation(k) {
+  return k < 0.15 ? 'Induction: medical check and kit' : k < 0.55 ? 'Basic training' : k < 0.9 ? 'Field exercises' : 'Assignment to units';
+}
+
+/** Opinion publique, regime politique et detail des raisons (opinion.rs). */
+function blocOpinion(S) {
+  const m = S.moi;
+  const op = Math.round(m.opinion ?? 60);
+  const regime = (S.defs.regimes || [])[m.regime || 0] || 'Democracy';
+  const soum = m.soumission ?? 0.25;
+  const etat = op < 25 ? 'Anger: strikes and popular uprisings' : op < 40 ? 'Discontent: strikes' : op < 60 ? 'Divided population' : op < 80 ? 'Satisfied population' : 'Enthusiastic population';
+  const docile = soum >= 0.7 ? 'very docile' : soum >= 0.45 ? 'fairly docile' : soum >= 0.2 ? 'demanding' : 'very demanding';
+  const f = (m.opinion_facteurs || []).slice().sort((a, b) => a[1] - b[1]);
+  const cible = Math.max(0, Math.min(100, 60 + f.reduce((a, x) => a + x[1], 0)));
+  const v = x => (x > 0 ? '+' : '') + x.toFixed(1);
+  const lignes = f.map(([n, x]) => `<div class="wf-op-ligne"><span>${esc(n)}</span><b class="${x >= 0 ? 'pos' : 'neg'}">${v(x)}</b></div>`).join('');
+  return `${titre('Public opinion', 'face-smile', `<small>${esc(regime)}</small>`)}
+  <div class="wf-stats">
+    <div class="wf-stat ${op < 40 ? 'alerte' : ''}">${ico(op < 40 ? 'face-angry' : op < 60 ? 'face-meh' : 'face-smile')}<b>${op} / 100</b><span>${etat}</span>${barre(op / 100, op < 40 ? 'rouge' : '')}</div>
+    <div class="wf-stat">${ico('landmark-flag')}<b>${esc(regime)}</b><span>${docile} population: discontent counts at ${Math.round((1 - soum) / 0.75 * 100)} %</span></div>
+  </div>
+  <div class="wf-op">
+    <div class="wf-op-ligne"><span>Base</span><b>60</b></div>${lignes}
+    <div class="wf-op-ligne total"><span>Opinion is moving towards</span><b>${Math.round(cible)}</b></div>
+  </div>
+  <p class="wf-aide">The regime is that of the real country and does not change. Opinion falls with high VAT, unemployment, wars and their dead, and inhabitants of another religion; it rises with hospitals and services, victories and low VAT. Below <b>40</b>: strikes (fewer workers), fewer recruits, more revolts. Below <b>25</b>: popular uprisings.</p>`;
+}
+
+function panneauPopulation(S) {
+  const m = S.moi;
+  if (!m) return vide('You do not lead a nation yet.<br><button class="wf-btn" data-act="fonder">Found my nation</button>', 'people-group');
+  const b = m.bilan;
+  const D = S.defs.demographie || { emplois_par_niveau: 800, prime_max: 50 };
+  const total = m.sync || m.pop * 1000;
+  const religions = new Map((S.defs.religions || []).map(r => [r.id, r]));
+  const etat = religions.get(m.religion);
+  const histo = (S.histo || []).slice();
+  const maint = Date.now() / 1000;
+  histo.push([maint, total, b.actifs, b.soldats + b.recrues, m.naissances, m.deces]);
+  const serie = (k, f = x => x) => histo.map(x => [x[0], f(x[k])]);
+  const peu = (S.histo || []).length < 2;
+
+  // ── Recrues en formation ──
+  const vit = S.vitesse || 1;
+  const formation = (m.formation || []).map(l => {
+    const reste = Math.max(0, (l.fin - (S.temps || 0)) / vit);
+    const k = Math.min(1, Math.max(0, 1 - reste * vit / Math.max(1, b.duree_formation)));
+    return `<div class="wf-ligne"><span class="wf-ligne-ic">${ico('person-rifle')}</span><div class="wf-ligne-corps"><b>${nb(l.n)} recruits</b>
+      <small>${etapeFormation(k)} · ready in ${duree(reste)}</small>${barre(k)}</div></div>`;
+  }).join('');
+
+  // ── Revoltes ──
+  const revoltes = (S.revoltes || []).filter(r => r.pays === m.id).map(r => {
+    const rel = religions.get(r.religion);
+    const reste = r.limite - maint;
+    const besoin = Math.ceil((r.rebelles || 0) * 1.15) - (r.forces || 0);
+    const defaut = Math.min(Math.floor(m.troupes), Math.max(10, Math.ceil((r.rebelles || 0) * 1.4)));
+    return `<div class="wf-revolte">
+      <div class="wf-revolte-tete">${ico('fire')}<b>${r.populaire ? 'Popular uprising' : `${rel ? '(' + esc(rel.nom.toLowerCase()) + ')' : ''} revolt`}</b><span>${r.cases.length} provinces</span>
+        <button class="wf-btn-ic" data-act="voir" data-case="${r.cases[0]}" title="Show on the map">${ico('location-crosshairs')}</button></div>
+      <div class="wf-stats petit">
+        <div class="wf-stat"><b>${nb(r.rebelles)}</b><span>Rebels</span></div>
+        <div class="wf-stat"><b>${nb(r.forces)}</b><span>Your soldiers on site</span></div>
+        <div class="wf-stat ${reste < 86400 ? 'alerte' : ''}"><b>${duree(reste)}</b><span>Before the region becomes neutral</span></div>
+      </div>
+      <p class="wf-aide">The rebels are fighting at home: you need more than <b>${nb(Math.ceil(r.rebelles * 1.15))}</b> soldiers to win. ${besoin > 0 ? `You are about <b>${nb(besoin)}</b> short.` : 'Your forces are sufficient: the fight is under way.'}</p>
+      <div class="wf-form ligne"><input type="number" id="rev-${r.id}" data-garder min="10" step="10" value="${defaut}">
+        <button class="wf-btn" data-act="reprimer" data-id="${r.id}">${ico('shield-halved')} Send</button>
+        <button class="wf-btn secondaire" data-act="revolte_retrait" data-id="${r.id}" ${(r.forces || 0) < 1 ? 'disabled' : ''}>${ico('minus')} Withdraw</button></div>
+      <p class="wf-aide">${r.auto !== false ? `${ico('robot')} Automatic response: if you do nothing, the army sends enough soldiers to win by itself (after one minute), even offline.`
+        : `${ico('hand')} You are commanding the response by hand. <button class="wf-lien" data-act="revolte_auto" data-id="${r.id}">Back to automatic</button>`}</p>
+    </div>`;
+  }).join('');
+
+  const religionsPays = (b.religions || []).map(([id, h]) => {
+    const r = religions.get(id);
+    const tot = (b.religions || []).reduce((a, x) => a + x[1], 0) || 1;
+    return r ? `<div class="wf-rel-ligne"><span class="wf-rel-pastille" style="--rc:${r.couleur}"></span><span>${esc(r.nom)}${id === m.religion ? ' <small>(State religion)</small>' : ''}</span>
+      <div class="wf-barre"><div style="width:${(h / tot * 100).toFixed(1)}%;background:${r.couleur}"></div></div><b>${Math.round(h / tot * 100)} %</b></div>` : '';
+  }).join('');
+
+  const prime = m.prime_natalite || 0;
+  const champPrime = typeof document !== 'undefined' && document.getElementById('pop-prime');
+  const primeVue = champPrime ? +champPrime.value : prime;
+  const pourvus = b.emplois ? Math.round(b.travail * 100) : 100;
+  return `
+  <div class="wf-stats">
+    <div class="wf-stat">${ico('people-group')}<b>${nb(total)}</b><span>Inhabitants · housing capacity ${nb(b.pop_cap * 1000)}</span>${barre(total / Math.max(1, b.pop_cap * 1000))}</div>
+    <div class="wf-stat">${ico('baby')}<b>${nb(m.naissances)}</b><span>Births per day</span></div>
+    <div class="wf-stat">${ico('cross')}<b>${nb(m.deces)}</b><span>Deaths per day</span></div>
+    <div class="wf-stat ${pourvus < 100 ? 'alerte' : ''}">${ico('helmet-safety')}<b>${pourvus} %</b><span>Jobs filled · ${nb(b.emplois)} positions</span>${barre(pourvus / 100, pourvus < 100 ? 'rouge' : '')}</div>
+    <div class="wf-stat ${(m.opinion ?? 60) < 40 ? 'alerte' : ''}">${ico((m.opinion ?? 60) < 40 ? 'face-angry' : 'face-smile')}<b>${Math.round(m.opinion ?? 60)} / 100</b><span>Public opinion${b.greve > 0 ? ` · strikes: ${Math.round(b.greve * 50)} % fewer workers` : ''} (details in My country)</span></div>
+  </div>
+  <p class="wf-aide">${ico('clock')} 1 real day = 2 years in the game: children born today will start working in 9 days.</p>
+
+  ${titre('Who does what', 'users')}
+  ${empilee([['Building workers', b.travailleurs, COUL_POP.travail], ['Shops and services', b.prive || 0, '#0ea5e9'], ['Unemployed', b.chomeurs, COUL_POP.chomage], ['Soldiers', b.soldats, COUL_POP.soldats],
+    ['In training', b.recrues, COUL_POP.recrues], ['Children (0-17)', b.enfants, COUL_POP.enfants], ['Retired (65 and over)', b.retraites, COUL_POP.retraites]])}
+  <p class="wf-aide">Each building level (except cities) employs <b>${nb(D.emplois_par_niveau)}</b> workers, drawn from working-age people (18-64) who are not soldiers. ${pourvus < 100 ? `<b class="neg">Workers are missing: your buildings only run at ${pourvus} %.</b> Demobilise soldiers or raise the birth rate.` : ''}</p>
+
+  ${titre('Citizen army', 'person-military-rifle', `<small>${nb(m.troupes)} soldiers ready</small>`)}
+  <p class="wf-aide">A soldier is an inhabitant. Recruits go through the barracks (training takes ${duree(b.duree_formation / vit)}, less with more barracks) before joining your reserve. A soldier killed in action is one inhabitant fewer.</p>
+  <label class="wf-case-a-cocher"><input type="checkbox" data-act="recrut_auto" ${m.recrut_auto !== false ? 'checked' : ''}> Automatic recruitment among the unemployed (takes nobody from the factories)</label>
+  <div class="wf-form grille2">
+    <label>Recruit (civilians available: ${nb(Math.max(0, b.actifs - b.soldats - b.recrues))})
+      <span class="wf-form ligne"><input type="number" id="pop-recruter" data-garder min="1" step="100" value="500"><button class="wf-btn" data-act="recruter">${ico('user-plus')} Recruit</button></span></label>
+    <label>Demobilise (return to civilian life)
+      <span class="wf-form ligne"><input type="number" id="pop-demob" data-garder min="1" step="100" value="500"><button class="wf-btn secondaire" data-act="demobiliser">${ico('user-minus')} Demobilise</button></span></label>
+  </div>
+  ${formation ? `<div class="wf-liste">${formation}</div>` : ''}
+
+  ${titre('Birth campaign', 'baby-carriage')}
+  <p class="wf-aide">Pay families a bonus for each birth: the higher it is, the more children they have. It is paid for every newborn, in credits.</p>
+  <div class="wf-form">
+    <label>Bonus per birth: <b id="pop-prime-val">${primeVue ? primeVue + ' credits per birth' : 'No bonus'}</b>
+      <input type="range" id="pop-prime" data-garder min="0" max="${D.prime_max}" step="1" value="${prime}"></label>
+    <p class="wf-aide" id="pop-prime-apercu">${apercuPrime(S, primeVue)}</p>
+    <button class="wf-btn" data-act="natalite">${ico('check')} Apply</button>
+    ${prime > 0 ? `<p class="wf-aide">Current cost: <b>${nb(m.cout_natalite)}</b> credits a day.${(m.cout_natalite || 0) <= 0 ? ' <b class="neg">Not enough money: the bonus is not being paid.</b>' : ''}</p>` : ''}
+  </div>
+
+  ${titre('Age pyramid', 'chart-simple')}
+  ${pyramideAges(m.ages)}
+
+  ${titre('Trends', 'chart-line')}
+  ${peu ? `<p class="wf-aide">${ico('circle-info')} The charts fill up over time (one point every 2 hours).</p>` : ''}
+  <h4 class="wf-graph-titre">Inhabitants and working-age people</h4>
+  ${courbes([{ nom: 'Inhabitants', couleur: '#4fa553', valeurs: serie(1) }, { nom: 'Working age (18-64)', couleur: '#3b82f6', valeurs: serie(2) }])}
+  <h4 class="wf-graph-titre">Births and deaths per day</h4>
+  ${courbes([{ nom: 'Births', couleur: '#ec4899', valeurs: serie(4) }, { nom: 'Deaths', couleur: '#6b7280', valeurs: serie(5) }])}
+  <h4 class="wf-graph-titre">Soldiers and recruits</h4>
+  ${courbes([{ nom: 'Soldiers', couleur: COUL_POP.soldats, valeurs: serie(3) }])}
+
+  ${titre('Religions', 'place-of-worship', etat ? `<small>State religion: ${esc(etat.nom)}</small>` : '')}
+  ${religionsPays || vide('No data.', 'place-of-worship')}
+  <p class="wf-aide">Provinces taken outside your original country keep their religion. If it differs from yours, they have a very small chance of revolting (even smaller for annexed neutral land). After 50 to 80 days, they adopt your religion.</p>
+
+  ${titre('Revolts', 'fire', revoltes ? '' : '<small>none</small>')}
+  ${revoltes || `<p class="wf-aide">${ico('circle-check')} All is calm. If a revolt breaks out, you have 3 days to send troops to restore order; otherwise the region becomes neutral and anyone can annex it.</p>`}`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Parametres du jeu (gardes dans ce navigateur)
+// ══════════════════════════════════════════════════════════════════
+function panneauParametres(S) {
+  const dispo = typeof Notification !== 'undefined';
+  const perm = dispo ? Notification.permission : 'denied';
+  const actif = !!S.params.notifAttaque && perm === 'granted';
+  const etat = !dispo ? `<p class="wf-avert">${ico('triangle-exclamation')} This browser does not support notifications.</p>`
+    : perm === 'denied' ? `<p class="wf-avert">${ico('bell-slash')} Notifications are blocked for this site. Allow them in the browser settings (icon to the left of the address), then come back here.</p>`
+    : '';
+  return `
+  ${titre('Langue · Language', 'language')}
+  <div class="wf-boutons">${[['fr', 'Français'], ['en', 'English']].map(([l, n]) => `<button class="wf-btn petit ${l === LANGUE ? '' : 'secondaire'}" data-act="langue" data-langue="${l}" lang="${l}">${n}</button>`).join('')}</div>
+  ${titre('Alerts', 'bell')}
+  <label class="wf-case-a-cocher"><input type="checkbox" data-act="notif_attaque" ${actif ? 'checked' : ''} ${dispo && perm !== 'denied' ? '' : 'disabled'}>
+    Browser notification when I am attacked</label>
+  <p class="wf-aide">Offensive on your territory, declaration of war, air raid, incoming missile or impact. The notification only appears if the game tab is not visible (otherwise the message appears in the game). Click it to go to the attacked area.</p>
+  ${etat}
+  ${actif ? `<button class="wf-btn secondaire" data-act="notif_essai">${ico('bell')} Test the notification</button>` : ''}
+  <div class="wf-lien-vex">${titre('Account', 'user')}
+  <p class="wf-aide">The account (username, password) is managed on VEX.</p>
+  <a class="wf-btn secondaire" href="${esc((typeof document !== 'undefined' && document.querySelector('.wf-lien-vex[href]')?.getAttribute('href')) || '#')}">${ico('user-circle')} My VEX account</a></div>`;
+}
+
+export const PANNEAUX = {
+  pays: { titre: 'My country', icone: 'flag', rendre: panneauPays },
+  strategie: { titre: 'Strategy', icone: 'chess', rendre: panneauStrategie },
+  population: { titre: 'Population', icone: 'people-group', rendre: panneauPopulation },
+  construction: { titre: 'Construction', icone: 'helmet-safety', rendre: panneauConstruction },
+  fabrication: { titre: 'Crafting', icone: 'gears', rendre: panneauFabrication },
+  armee: { titre: 'Army', icone: 'person-military-rifle', rendre: panneauArmee },
+  recherche: { titre: 'Research', icone: 'flask', rendre: panneauRecherche },
+  diplomatie: { titre: 'Diplomacy', icone: 'building-columns', rendre: panneauDiplomatie },
+  blocs: { titre: 'Blocs & alliances', icone: 'people-group', rendre: panneauBlocs },
+  marche: { titre: 'World market', icone: 'scale-balanced', rendre: panneauMarche },
+  classement: { titre: 'Rankings', icone: 'ranking-star', rendre: panneauClassement },
+  journal: { titre: 'Journal', icone: 'newspaper', rendre: panneauJournal },
+  chat: { titre: 'Messages', icone: 'comments', rendre: panneauChat, partiel: true },
+  aide: { titre: 'Leader\'s guide', icone: 'circle-question', rendre: panneauAide, statique: true },
+  parametres: { titre: 'Settings', icone: 'gear', rendre: panneauParametres },
+  admin: { titre: 'Administration', icone: 'shield-halved', rendre: panneauAdmin },
+};
+
+// ══════════════════════════════════════════════════════════════════
+// Menu radial (facon OpenFront) : les actions possibles sur une case,
+// en cercle autour du curseur. Chaque entree : { ico, label, info,
+// act + data (meme ACTIONS que les boutons), ou sous: [entrees] }.
+// ══════════════════════════════════════════════════════════════════
+function coutTexte(S, c) {
+  return c.map((v, k) => v ? `${fmt(v)} ${S.defs.ressources[k].nom.toLowerCase()}` : '').filter(Boolean).join(' · ');
+}
+
+// Deployer un lanceur mobile sur sa case, ou replier ceux qui y sont.
+function menuLanceurs(S, i) {
+  const m = S.moi;
+  const out = [];
+  const dispo = (S.defs.mobiles || []).filter(([id]) => ((m.materiel || {})[id] || 0) > 0);
+  if (dispo.length) out.push({ ico: 'truck-moving', label: 'Deploy a launcher', sous: dispo.map(([id, delai]) => {
+    const u = uniDef(S, id);
+    return { ico: u.icone, label: u.nom, info: `${m.materiel[id]} in reserve · ${Math.round(delai / 60)} min to set up`, act: 'deployer', data: { lanceur: id, case: i } };
+  }) });
+  for (const l of (m.lanceurs || []).filter(l => l.case === i)) {
+    out.push({ ico: 'truck-moving', label: `Pack up: ${uniDef(S, l.genre)?.nom || l.genre}`, act: 'replier', data: { id: l.id } });
+  }
+  return out;
+}
+
+export function actionsRadiales(S, i) {
+  const m = S.moi;
+  const items = [];
+  const t = S.defs.terrains[S.carte.terrain[i]];
+  const pid = S.carte.proprio[i];
+  const p = pid >= 0 ? S.pays.get(pid) : null;
+  const vivant = m && !m.elimine;
+  const rel = p && m && p.id !== m.id ? (S.relations[p.id]?.etat || 'paix') : null;
+
+  if (vivant && pid === m.id && t.terre) {
+    const b = S.carte.bat[i];
+    const chantier = m.chantiers.find(c => c.case === i);
+    if (chantier) {
+      items.push({ ico: 'xmark', label: 'Cancel construction', info: '50 % refunded', act: 'annuler_chantier', data: { id: chantier.id }, danger: true });
+    } else if (S.carte.irr[i]) {
+      // Rien a construire en zone irradiee.
+    } else if (!b) {
+      const possibles = S.defs.batiments.filter(d => d.constructible && !raisonBatiment(S, d, i));
+      possibles.sort((x, y) => (y.depot ? 1 : 0) - (x.depot ? 1 : 0));
+      const cats = [...new Set(possibles.map(d => d.categorie))];
+      const ICONES_CAT = { Production: 'wheat-awn', Industrie: 'industry', Énergie: 'bolt', Économie: 'coins', Militaire: 'person-military-rifle', Défense: 'shield-halved', Administration: 'landmark' };
+      const sous = cats.map(cat => ({
+        ico: ICONES_CAT[cat] || 'helmet-safety', label: tr(cat),
+        sous: possibles.filter(d => d.categorie === cat).map(d => {
+          const c = coutBatiment(d, 1, m.mods, m.spe, m);
+          const exige = manqueProduit(S, d);
+          return { ico: d.icone, label: d.nom, info: exige || coutTexte(S, c) + (d.produit ? ' · ' + nomObjet(S, d.produit).toLowerCase() : ''), act: 'construire', data: { case: i, bat: d.id }, off: !peutPayer(S, c) || !!exige };
+        }),
+      }));
+      if (sous.length) items.push({ ico: 'helmet-safety', label: 'Build', sous: sous.length === 1 ? sous[0].sous : sous });
+      items.push(...menuLanceurs(S, i));
+    } else {
+      const d = batDef(S, b);
+      const niv = S.carte.niv[i];
+      if (niv < m.mods.niv_max) {
+        const c = coutBatiment(d, niv + 1, m.mods, m.spe, m);
+        const exige = manqueProduit(S, d);
+        items.push({ ico: 'arrow-up', label: `Upgrade (level ${niv + 1})`, info: exige || coutTexte(S, c), act: 'ameliorer', data: { case: i }, off: !peutPayer(S, c) || !!exige });
+      }
+      // Produire des unités depuis le menu rond (caserne, aéroport, usine, port, silo).
+      const produisibles = S.defs.unites.filter(u => u.batiment === b);
+      if (produisibles.length) {
+        const sousP = produisibles.map(u => {
+          if (u.tech && !aTech(S, u.tech)) return { ico: 'lock', label: u.nom, info: 'Technology: ' + nomTech(S, u.tech), off: true };
+          return { ico: u.icone, label: u.nom, info: coutTexte(S, coutUnite(u, 1, m.mods, m.spe)), sous: [1, 5, 10].map(q => {
+            const c = coutUnite(u, q, m.mods, m.spe);
+            return { ico: u.icone, label: `×${q}`, info: coutTexte(S, c), act: 'produire', data: { case: i, unite: u.id, qte: q }, off: !peutPayer(S, c) };
+          }) };
+        });
+        // Beaucoup de modeles : un sous-menu par famille (chasseurs, chars...).
+        const groupes = parFamille(S, produisibles.map((u, k) => ({ u, k })), x => x.u);
+        items.push({ ico: 'hammer', label: 'Produce', sous: produisibles.length <= 8 ? sousP : groupes.map(([nom, l]) => (l.length === 1 ? sousP[l[0].k] : { ico: l[0].u.icone, label: nom, sous: l.map(x => sousP[x.k]) })) });
+      }
+      // Silo : tirer missiles ET armes non conventionnelles directement depuis le menu rond.
+      if (b === 'silo') {
+        const tirs = [];
+        for (const o of ['bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero']) {
+          const nn = possede(S, o);
+          if (nn >= 1) tirs.push({ ico: o === 'bombe_trou_noir' ? 'circle' : o === 'generateur_point_zero' ? 'mountain' : 'explosion', label: `Launch: ${nomObjet(S, o)}`, info: `${fmt(nn)} in stock`, act: 'ordre_special', data: { objet: o }, danger: true });
+        }
+        if (tirs.length) items.push({ ico: 'crosshairs', label: 'Fire / Launch', sous: tirs, danger: true });
+      }
+      items.push({ ico: 'sliders', label: `Manage: ${d?.nom || b}`, info: 'Production, research, details', act: 'infos_case', data: { case: i } });
+      items.push(...menuLanceurs(S, i));
+      if (b !== 'capitale') items.push({ ico: 'trash', label: 'Demolish', act: 'demolir', data: { case: i }, danger: true });
+    }
+  }
+
+  // Troupes : terre neutre ou ennemie en guerre qui touche votre territoire,
+  // ou cote atteignable par bateau (comme le clic droit).
+  if (vivant && t.terre && pid !== m.id) {
+    const touche = S.g.voisins(i).some(v => v >= 0 && S.carte.proprio[v] === m.id);
+    const ennemi = pid >= 0 && rel === 'guerre';
+    const port = S.cotes?.[i] === '1' && S.carte.proprio.some((o, k) => o === m.id && (
+      (S.carte.bat[k] === 'port' && S.g.distance(k, i) <= S.defs.troupes.portee_bateau)
+      || (S.cotes[k] === '1' && S.g.distance(k, i) <= S.defs.troupes.portee_cote)));
+    if ((pid < 0 || ennemi) && (touche || port)) {
+      const mode = !touche ? 'bateau' : pid < 0 ? 'neutre' : 'attaque';
+      const envoi = Math.floor(m.troupes * S.ratio);
+      items.push({
+        ico: mode === 'neutre' ? 'map-location-dot' : mode === 'bateau' ? 'ship' : 'person-military-pointing',
+        label: mode === 'neutre' ? 'Expand' : mode === 'bateau' ? 'Land' : 'Attack',
+        info: `${fmt(envoi)} troops (${Math.round(S.ratio * 100)} %)`, act: 'etendre', data: { case: i },
+        danger: mode === 'attaque', off: envoi < 10,
+      });
+    }
+  }
+
+  // Parachutistes : terre neutre ou ennemie a portee d'une base aerienne.
+  const paras = Math.floor(Math.min(m?.qualifs?.paras || 0, m?.troupes || 0));
+  if (vivant && t.terre && pid !== m.id && paras >= 10 && (pid < 0 || rel === 'guerre')) {
+    const portee = S.defs.portee_para || 15;
+    const base = S.carte.proprio.some((o, k) => o === m.id && S.carte.bat[k] === 'aeroport' && S.g.distance(k, i) <= portee);
+    items.push({
+      ico: 'parachute-box', label: 'Airdrop',
+      info: base ? `${fmt(paras)} paratroopers ready` : `Needs an air base within ${portee} tiles`,
+      off: !base, danger: pid >= 0,
+      sous: base ? [0.25, 0.5, 1].map(f => {
+        const n = Math.max(10, Math.floor(paras * f));
+        return { ico: 'parachute-box', label: f === 1 ? 'All' : `${Math.round(f * 100)} %`, info: `${fmt(n)} soldiers`, act: 'parachuter', data: { case: i, n } };
+      }) : undefined,
+    });
+  }
+
+  // Autre nation : diplomatie et frappes.
+  if (vivant && p && p.id !== m.id && !p.elimine) {
+    const allies = m.bloc != null && m.bloc === p.bloc;
+    const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
+    const diplo = [];
+    if (rel === 'guerre') diplo.push({ ico: 'dove', label: envoyee('paix') ? 'Change your peace offer' : 'Offer peace', act: 'paix_form', data: { pays: p.id } });
+    else if (!allies) diplo.push({ ico: 'burst', label: 'Declare war', act: 'guerre', data: { pays: p.id }, danger: true });
+    if (rel === 'paix' && !allies) diplo.push({ ico: 'file-signature', label: 'Non-aggression pact', act: 'proposer', data: { pays: p.id, genre: 'pna' }, off: envoyee('pna') });
+    if (rel !== 'guerre' && !allies) diplo.push({ ico: 'people-group', label: 'Offer an alliance', act: 'proposer', data: { pays: p.id, genre: 'alliance' }, off: envoyee('alliance') });
+    const accord = accordsDe(S, m.id).includes(p.id), emb = embargoContre(S, m.id, p.id);
+    if (rel !== 'guerre' && !accord && !emb) diplo.push({ ico: 'scale-balanced', label: 'Trade agreement', info: 'Credits for both your countries', act: 'proposer', data: { pays: p.id, genre: 'commerce' }, off: envoyee('commerce') });
+    if (!allies) diplo.push({ ico: 'ban', label: emb ? 'Lift the embargo' : 'Embargo', info: emb ? '' : '25 influence', act: 'embargo', data: { pays: p.id }, danger: !emb });
+    diplo.push({ ico: 'box-open', label: 'Send aid', act: 'aide_form', data: { pays: p.id } });
+    diplo.push({ ico: 'user-secret', label: 'Spy', sous: [
+      { ico: 'bomb', label: 'Sabotage', act: 'espion', data: { pays: p.id, op: 'sabotage' } },
+      { ico: 'flask', label: 'Technology theft', act: 'espion', data: { pays: p.id, op: 'vol' } },
+      { ico: 'masks-theater', label: 'Destabilisation', act: 'espion', data: { pays: p.id, op: 'destabilisation' } },
+    ] });
+    items.push({ ico: 'handshake', label: `Diplomacy: ${p.nom}`, sous: diplo });
+
+    if (rel === 'guerre') {
+      const frappes = [];
+      const vus = new Set();
+      const finale = aTech(S, S.defs.tech_finale);
+      for (const [id, n] of Object.entries(m.materiel || {})) {
+        const u = uniDef(S, id);
+        const md = misDef(S, id);
+        if (!u || !n || u.domaine !== 'missile' || !md || md.classe === 'intercepteur') continue;
+        const info = `${n} in stock · ${nomsLanceurs(md)}`;
+        if (id === 'missile_nucleaire') { frappes.push({ ico: u.icone, label: `Launch: ${u.nom}`, info, act: 'tirer_ici', data: { genre: id, case: i, ogive: 'nucleaire' }, danger: true }); continue; }
+        const ogives = (S.defs.ogives || []).filter(o => o[0] !== 'nucleaire' || md.nucleaire).map(([og, nom, sup, desc]) => ({
+          ico: og === 'nucleaire' ? 'radiation' : og === 'sous_munitions' ? 'burst' : og === 'penetrante' ? 'arrow-down' : og === 'thermobarique' ? 'fire' : 'bomb',
+          label: `Warhead: ${nom.toLowerCase()}`, info: og === 'nucleaire' && !finale ? 'Final technology required' : (sup ? `+${fmt(Math.ceil(u.cout[0] * sup))} credits · ` : '') + desc,
+          act: 'tirer_ici', data: { genre: id, case: i, ogive: og }, danger: og === 'nucleaire', off: og === 'nucleaire' && !finale,
+        }));
+        frappes.push({ ico: u.icone, label: `Launch: ${u.nom}`, info, sous: ogives });
+      }
+      const avions = Object.entries(m.materiel || {}).filter(([id, n]) => n > 0 && uniDef(S, id)?.domaine === 'air').reduce((a, [, n]) => a + n, 0);
+      if (avions) frappes.push({ ico: 'jet-fighter', label: 'Air raid', info: `${avions} aircraft · from your air base`, act: 'raid_ici', data: { case: i } });
+      for (const o of ['bombe_antimatiere', 'bombe_trou_noir', 'generateur_point_zero']) {
+        const n = possede(S, o);
+        const ic = o === 'bombe_trou_noir' ? 'circle' : o === 'generateur_point_zero' ? 'mountain' : 'explosion';
+        if (n >= 1) frappes.push({ ico: ic, label: nomObjet(S, o), info: `${fmt(n)} in stock · from your silo`, act: 'arme_ici', data: { objet: o, case: i }, danger: true });
+      }
+      if (frappes.length) items.push(frappes.length === 1 ? frappes[0] : { ico: 'crosshairs', label: 'Strikes', sous: frappes, danger: true });
+    }
+  }
+
+  // Vos armees sur la case
+  const miennes = m ? S.armees.filter(a => a.case === i && a.proprio === m.id) : [];
+  if (miennes.length) items.push({ ico: 'flag', label: miennes.length > 1 ? `Armies (${miennes.length})` : `Army: ${miennes[0].nom}`, act: 'sel_armee', data: { armee: miennes[0].id } });
+
+  items.push({ ico: 'circle-info', label: 'Info', info: 'Detailed tile sheet', act: 'infos_case', data: { case: i } });
+  return items;
+}

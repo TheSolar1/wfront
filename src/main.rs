@@ -421,6 +421,7 @@ async fn main() {
     let routes = Router::new()
         .route("/", get(page_accueil))
         .route("/jeu", get(page_jeu))
+        .route("/langue", get(choisir_langue))
         .route("/dev", get(page_dev))
         .route("/dev/entrer", get(dev_entrer))
         .route("/dev/sortir", get(dev_sortir))
@@ -939,8 +940,44 @@ fn nom_barre(id: Option<&Identite>) -> String {
     format!("<span class=\"user-name-top-7844\" style=\"color:{}!important\" title=\"{}\">{}</span>", couleur, titre, nom)
 }
 
-fn gabarit(app: &App, fichier: &str, id: Option<&Identite>) -> Response {
-    let chemin = app.racine.join("static").join(fichier);
+/// La page doit-elle etre en anglais ? Le choix du visiteur (cookie), sinon la
+/// premiere langue connue de son navigateur ; anglais pour les autres langues.
+fn en_anglais(headers: &HeaderMap) -> bool {
+    match cookie(headers, "wf_langue").as_str() {
+        "en" => return true,
+        "fr" => return false,
+        _ => {}
+    }
+    let Some(l) = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()) else { return false };
+    let mut langues: Vec<(f32, &str)> = l
+        .split(',')
+        .filter_map(|x| {
+            let mut it = x.trim().split(';');
+            let nom = it.next()?.trim();
+            let q = it.next().and_then(|q| q.trim().strip_prefix("q=")).and_then(|q| q.parse().ok()).unwrap_or(1.0);
+            Some((q, nom))
+        })
+        .collect();
+    langues.sort_by(|a, b| b.0.total_cmp(&a.0)); // tri stable : l'ordre donne departage
+    for (_, nom) in langues {
+        match nom.get(..2).map(|x| x.to_ascii_lowercase()).as_deref() {
+            Some("fr") => return false,
+            Some("en") => return true,
+            _ => {}
+        }
+    }
+    !l.trim().is_empty() && l.trim() != "*"
+}
+
+fn gabarit(app: &App, headers: &HeaderMap, fichier: &str, id: Option<&Identite>) -> Response {
+    // static/en/ : pages traduites, fabriquees par outils/langue.
+    let mut chemin = app.racine.join("static").join(fichier);
+    if en_anglais(headers) {
+        let en = app.racine.join("static/en").join(fichier);
+        if en.exists() {
+            chemin = en;
+        }
+    }
     let Ok(html) = std::fs::read_to_string(&chemin) else {
         return (StatusCode::INTERNAL_SERVER_ERROR, format!("Page introuvable : {}", chemin.display())).into_response();
     };
@@ -982,12 +1019,12 @@ fn gabarit(app: &App, fichier: &str, id: Option<&Identite>) -> Response {
 // ══════════════════════════════════════════════════════════════════
 async fn page_accueil(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
     let id = authentifier(&app, &headers, addr).await;
-    gabarit(&app, "accueil.html", id.as_ref())
+    gabarit(&app, &headers, "accueil.html", id.as_ref())
 }
 
 async fn page_jeu(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
     match authentifier(&app, &headers, addr).await {
-        Some(id) => gabarit(&app, "jeu.html", Some(&id)),
+        Some(id) => gabarit(&app, &headers, "jeu.html", Some(&id)),
         None => Redirect::to(&url_entree(&app)).into_response(),
     }
 }
@@ -1004,11 +1041,33 @@ fn url_entree(app: &App) -> String {
     }
 }
 
-async fn page_dev(State(app): State<Partage>) -> Response {
+#[derive(Deserialize)]
+struct LangueParams {
+    #[serde(default)]
+    l: String,
+    #[serde(default)]
+    vers: String,
+}
+
+/// Lien « English / Français » des pages : garde le choix, puis y revient.
+async fn choisir_langue(State(app): State<Partage>, Query(q): Query<LangueParams>) -> Response {
+    let l = if q.l == "en" { "en" } else { "fr" };
+    let page = match q.vers.as_str() {
+        "connexion" => "/connexion",
+        "jeu" => "/jeu",
+        "dev" => "/dev",
+        _ => "/",
+    };
+    let mut r = Redirect::to(&chemin(&app, page)).into_response();
+    r.headers_mut().append(header::SET_COOKIE, format!("wf_langue={}; Path=/; SameSite=Lax; Max-Age=31536000", l).parse().unwrap());
+    r
+}
+
+async fn page_dev(State(app): State<Partage>, headers: HeaderMap) -> Response {
     if app.cfg.auth != "dev" {
         return Redirect::to(&chemin(&app, "/")).into_response();
     }
-    gabarit(&app, "dev.html", None)
+    gabarit(&app, &headers, "dev.html", None)
 }
 
 #[derive(Deserialize)]
@@ -1062,7 +1121,7 @@ async fn page_connexion(State(app): State<Partage>, ConnectInfo(addr): ConnectIn
     if authentifier(&app, &headers, addr).await.is_some() {
         return Redirect::to(&chemin(&app, "/jeu")).into_response();
     }
-    gabarit(&app, "connexion.html", None)
+    gabarit(&app, &headers, "connexion.html", None)
 }
 
 #[derive(Deserialize)]
@@ -1178,7 +1237,7 @@ async fn deconnexion(State(app): State<Partage>, headers: HeaderMap) -> Response
 // ── Administration : reservee au detenteur de la cle privee ───────
 async fn page_admin(State(app): State<Partage>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap) -> Response {
     match authentifier(&app, &headers, addr).await {
-        Some(id) => gabarit(&app, "admin.html", Some(&id)),
+        Some(id) => gabarit(&app, &headers, "admin.html", Some(&id)),
         None => Redirect::to(&url_connexion(&app)).into_response(),
     }
 }
@@ -1742,5 +1801,30 @@ fn traiter(app: &Partage, cid: u64, id: &Identite, admin: bool, cmd: &Value, tx:
     };
     if plein {
         clients.remove(&cid); // client trop lent : déconnecté
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn langue_de_la_page() {
+        let essai = |accepte: Option<&str>, biscuit: Option<&str>| {
+            let mut h = HeaderMap::new();
+            if let Some(a) = accepte { h.insert(header::ACCEPT_LANGUAGE, a.parse().unwrap()); }
+            if let Some(c) = biscuit { h.insert(header::COOKIE, c.parse().unwrap()); }
+            en_anglais(&h)
+        };
+        assert!(!essai(None, None));
+        assert!(!essai(Some("fr-FR,fr;q=0.9,en;q=0.8"), None));
+        assert!(essai(Some("en-US,en;q=0.9,fr;q=0.8"), None));
+        assert!(!essai(Some("de-DE,en;q=0.4,fr;q=0.7"), None));
+        assert!(essai(Some("ja"), None));
+        assert!(!essai(Some("*"), None));
+        // Le choix du visiteur passe avant son navigateur.
+        assert!(essai(Some("fr"), Some("a=b; wf_langue=en")));
+        assert!(!essai(Some("en"), Some("wf_langue=fr")));
+        assert!(!essai(Some("fr"), Some("wf_langue=xx")));
     }
 }

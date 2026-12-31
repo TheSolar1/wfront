@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WFront — test sign-in</title>
+  <link rel="icon" type="image/svg+xml" href="static/img/wfront.svg">
+  <link rel="stylesheet" href="static/css/theme.css?v=__V__">
+  <link rel="stylesheet" href="static/css/wfront.css?v=__V__">
+</head>
+<body class="wf-dev">
+  <form class="card wf-dev-carte" action="dev/entrer" method="get">
+    <div class="card-header"><div class="card-icon"><i class="ico" style="--ic:url('__P__/static/img/solid/flask.svg')"></i></div>
+      <div class="card-header-text"><div class="card-title">Test sign-in</div><div class="card-subtitle">Development mode — without VEX</div></div></div>
+    <p>This server runs with <code>"auth": "dev"</code>: any nickname opens a local session. In production, switch back to <code>"auth": "vex"</code> to use VEX accounts.</p>
+    <div class="wf-form">
+      <label>Nickname<input name="nom" required minlength="2" maxlength="24" pattern="[A-Za-z0-9_\-]+" placeholder="E.g. clement" autofocus></label>
+      <label>Theme
+        <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+      <button class="wf-btn" type="submit"><i class="ico" style="--ic:url('__P__/static/img/solid/right-to-bracket.svg')"></i> Enter</button>
+    </div>
+  </form>
+</body>
+</html>
