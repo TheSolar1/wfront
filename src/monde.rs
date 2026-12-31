@@ -256,6 +256,9 @@ pub struct Pays {
     /// Politiques, decisions, missions, ambition, medailles (strategie.rs).
     #[serde(default)]
     pub strat: crate::strategie::Strategie,
+    /// Niveaux de batiments par type (recopie du bilan, pour les prix).
+    #[serde(default)]
+    pub nb_bat: BTreeMap<String, u32>,
 }
 
 /// Lanceur mobile deploye sur une case (HIMARS, Iskander, TEL, sol-air).

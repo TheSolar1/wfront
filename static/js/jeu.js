@@ -7,6 +7,7 @@
 import { Carte } from './carte.js';
 import { ico, esc, fmt, fmtPop, duree, signe, Grille, coutBatiment, contraste, rle, rleTexte, morph } from './util.js';
 import { PANNEAUX, fenetreBataille, batailles, apercuPrime, apercuTva, drapeau, cout, nomCase, statutArmee, listeChat, ICONES_EVT, menuCase, menuTroupes, menuDiplomatie, nomObjet, recetteDeTable, actionsRadiales } from './panneaux.js';
+import { conseils, contenuDecision, missionsCourtes, texteProposition } from './strategie.js';
 
 const $ = s => document.querySelector(s);
 const corps = document.body;
@@ -132,6 +133,7 @@ function recevoirEtat(e) {
     S.pays = new Map(e.publics.pays.map(p => [p.id, p]));
     S.blocs = new Map(e.publics.blocs.map(b => [b.id, b]));
     S.classement = e.publics.classement;
+    S.diplo = e.publics.diplo || {};
     S.carte.majPublics(e.publics);
   }
   const avant = S.moi;
@@ -188,12 +190,14 @@ function recevoirEtat(e) {
   majInspecteur();
   majAlertes();
   majObjectifs();
+  memoriserPassage();
   majPanneau(false);
   if (premier) {
     if (S.moi) {
       S.carte.centrerSur(S.moi.capitale, 30);
       // Joueur deja installe qui n'a jamais vu le tutoriel.
       if (!S.moi.elimine && !tutoFait()) setTimeout(() => lancerTuto(), 1500);
+      else if (!S.moi.elimine) setTimeout(rapportAbsence, 900);
     } else if (!sessionStorage.getItem('wf-fondation-vue')) {
       // Pas encore de pays : choix du pays (ou fondation sur carte aleatoire).
       ouvrirFondation();
@@ -291,8 +295,8 @@ document.addEventListener('pointerdown', e => {
 const MENU = [
   // Construire : clic gauche sur une case. Diplomatie : clic sur un pays.
   // Recherche : plans au marché. Journal : notifications.
-  ['carte', 'Carte du monde', 'earth-europe'], ['pays', 'Mon pays', 'landmark-flag'], ['population', 'Population', 'people-group'], ['recherche', 'Recherche', 'flask'], ['fabrication', 'Usines', 'industry'],
-  ['armee', 'Armée', 'person-military-rifle'], ['blocs', 'Alliances', 'handshake'], ['marche', 'Marché', 'store'],
+  ['carte', 'Carte du monde', 'earth-europe'], ['pays', 'Mon pays', 'landmark-flag'], ['strategie', 'Stratégie', 'chess'], ['population', 'Population', 'people-group'], ['recherche', 'Recherche', 'flask'], ['fabrication', 'Usines', 'industry'],
+  ['armee', 'Armée', 'person-military-rifle'], ['diplomatie', 'Diplomatie', 'building-columns'], ['blocs', 'Alliances', 'handshake'], ['marche', 'Marché', 'store'],
   ['classement', 'Classement', 'trophy'], ['chat', 'Messages', 'comments'], ['aide', 'Guide', 'book-open'],
   ['parametres', 'Paramètres', 'gear'],
 ];
@@ -312,7 +316,8 @@ function majMenu() {
   badge('journal', S.nonLus.journal);
   badge('chat', S.nonLus.chat);
   const props = S.moi ? S.propositions.filter(p => p.a === S.moi.id).length : 0;
-  badge('diplomatie', props);
+  badge('diplomatie', props + (S.moi && S.diplo?.resolution && !S.diplo.resolution.votes[S.moi.id] ? 1 : 0));
+  badge('strategie', S.moi ? conseils(S).filter(c => c.act === 'decision_voir' || c.act === 'mission_prime').length : 0);
   const bloc = S.moi?.bloc != null ? S.blocs.get(S.moi.bloc) : null;
   badge('blocs', bloc && bloc.chef === S.moi.id ? bloc.candidats.length : (S.moi ? [...S.blocs.values()].filter(b => b.invites.includes(S.moi.id)).length : 0));
   const m = S.moi;
@@ -517,15 +522,18 @@ function majPropositions() {
   if (!el) return;
   const m = S.moi;
   const recues = m ? S.propositions.filter(x => x.a === m.id) : [];
-  const html = recues.map(x => {
+  const dec = m && !m.elimine ? m.choix?.decision : null;
+  const attend = dec ? `<div class="wf-proposition">${ico(dec.icone)}<span><b>${esc(dec.titre)}</b> : une décision à prendre</span>
+      <button class="wf-btn petit" data-act="decision_voir">Décider</button></div>` : '';
+  const html = attend + recues.map(x => {
     const p = S.pays.get(x.de);
-    const quoi = x.genre === 'paix' ? 'vous propose la paix' : x.genre === 'alliance' ? 'vous propose une alliance' : 'vous propose un pacte de non-agression';
+    const quoi = texteProposition(x);
     return `<div class="wf-proposition">${drapeau(p, 22)}<span><b>${esc(p?.nom || '?')}</b> ${quoi}</span>
       <button class="wf-btn petit" data-act="repondre" data-pays="${x.de}" data-genre="${x.genre}" data-accepte="1">Accepter</button>
       <button class="wf-btn-ic" data-act="repondre" data-pays="${x.de}" data-genre="${x.genre}" data-accepte="0" title="Refuser">${ico('xmark')}</button></div>`;
   }).join('');
   if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
-  el.hidden = !recues.length;
+  el.hidden = !html;
 }
 
 function majTroupes() {
@@ -1114,11 +1122,38 @@ function majObjectifs() {
       <small>${rang ? `Vous êtes <b>${rang}<sup>e</sup></b> sur ${total} au classement` : 'Classement en cours de calcul…'} · ${faits.size}/${OBJECTIFS.length} objectifs</small></div>
       ${ico(S.objReduit ? 'chevron-down' : 'chevron-up', 'wf-obj-fleche')}</div>
     <div class="wf-obj-corps">
-      ${suivant ? `<div class="wf-obj-actuel">${ico(suivant.ico)}<div><b>${esc(suivant.titre)}</b><p>${esc(suivant.aide)}</p></div></div>` : `<div class="wf-obj-actuel">${ico('crown')}<div><b>Tous les objectifs sont atteints !</b><p>Continuez de grandir pour prendre la 1<sup>re</sup> place du classement.</p></div></div>`}
-      <ol class="wf-obj-liste">${OBJECTIFS.map(o => `<li class="${faits.has(o.id) ? 'fait' : o === suivant ? 'actuel' : ''}">${ico(faits.has(o.id) ? 'circle-check' : o.ico)}<span>${esc(o.titre)}</span></li>`).join('')}</ol>
-      <button class="wf-lien" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button>
+      ${suivant ? `<div class="wf-obj-actuel">${ico(suivant.ico)}<div><b>${esc(suivant.titre)}</b><p>${esc(suivant.aide)}</p></div></div>` : `<div class="wf-obj-actuel">${ico('bullseye')}<div><b>Missions du jour</b><p>${esc(conseils(S)[0]?.titre || 'Le pays est bien tenu.')}${conseils(S)[0] ? ' : ' + esc(conseils(S)[0].texte) : ''}</p></div></div>`}
+      <ol class="wf-obj-liste">${!suivant ? missionsCourtes(S) : OBJECTIFS.map(o => `<li class="${faits.has(o.id) ? 'fait' : o === suivant ? 'actuel' : ''}">${ico(faits.has(o.id) ? 'circle-check' : o.ico)}<span>${esc(o.titre)}</span></li>`).join('')}</ol>
+      ${suivant ? `<button class="wf-lien" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button>` : `<button class="wf-lien" data-act="ouvrir" data-panneau="strategie">${ico('chess')} Ouvrir la stratégie</button>`}
     </div>`;
 }
+// ══════════════════════════════════════════════════════════════════
+// Pendant votre absence : ce qui a change depuis la derniere visite
+// ══════════════════════════════════════════════════════════════════
+let absence = null, dernierPassage = 0;
+function memoriserPassage() {
+  const m = S.moi;
+  if (!m || m.elimine) return;
+  const t = Date.now();
+  // Au premier etat : on garde l'ancien passage pour le rapport.
+  if (!dernierPassage) { try { absence = JSON.parse(memo('passage') || 'null'); } catch (x) { absence = null; } }
+  if (t - dernierPassage < 15000) return;
+  dernierPassage = t;
+  memo('passage', JSON.stringify({ t, cr: m.res[0], pop: m.pop, cases: m.bilan.cases, troupes: m.troupes, techs: m.techs.length, score: m.scores.global, op: m.opinion }));
+}
+function rapportAbsence() {
+  const a = absence, m = S.moi;
+  absence = null;
+  if (!a || !m || Date.now() - a.t < 30 * 60000 || !$('#wf-modale').hidden) return;
+  const ligne = (ic, nom, avant, apres, f = fmt) => { const d = Math.round(apres - avant); return `<div class="wf-stat">${ico(ic)}<b>${f(apres)}</b><span>${nom} <em class="${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : '−'}${f(Math.abs(d)).replace(' hab.', '')}</em></span></div>`; };
+  const graves = S.evenements.filter(e => e.t > a.t && ['alerte', 'victoire', 'guerre', 'nucleaire', 'recherche', 'annonce', 'diplomatie'].includes(e.genre)).slice(-8).reverse();
+  modale(`<div class="wf-modale-tete">${ico('newspaper')}<h2>Pendant votre absence</h2></div>
+    <p>Vous étiez parti depuis ${duree(Math.floor((Date.now() - a.t) / 60000) * 60)}.</p>
+    <div class="wf-stats deux">${ligne('coins', 'crédits', a.cr, m.res[0])}${ligne('people-group', 'habitants', a.pop, m.pop, fmtPop)}${ligne('map-location-dot', 'provinces', a.cases, m.bilan.cases)}${ligne('person-military-rifle', 'soldats', a.troupes, m.troupes)}${ligne('flask', 'technologies', a.techs, m.techs.length)}${ligne('ranking-star', 'score', a.score, m.scores.global)}</div>
+    ${graves.length ? `<div class="wf-liste wf-absence">${graves.map(e => `<div class="wf-insp-ligne petit">${ico((ICONES_EVT[e.genre] || ['circle-info'])[0])} ${esc(e.texte)}</div>`).join('')}</div>` : '<p class="wf-note">Rien de grave ne s\'est passé.</p>'}
+    <div class="wf-boutons fin">${m.choix?.decision ? `<button class="wf-btn secondaire" data-act="decision_voir">${ico('scale-balanced')} Prendre une décision</button>` : ''}<button class="wf-btn" data-act="fermer_modale">Reprendre les commandes</button></div>`);
+}
+
 try { S.objReduit = !!localStorage.getItem('wf-obj-reduit'); } catch (x) {}
 
 // ══════════════════════════════════════════════════════════════════
@@ -1140,6 +1175,8 @@ const TUTO = [
     texte: () => `Chaque case a des <b>habitants</b>, même avant d'être annexée : en la prenant, vous les récupérez.<br>• Vos bâtiments ont besoin d'<b>ouvriers</b>.<br>• Un <b>soldat est un habitant</b> : il passe par la caserne avant de servir.<br>• Une <b>prime de natalité</b> fait naître plus d'enfants.<br>• Les provinces d'une autre <b>religion</b> peuvent se révolter (mode de carte « Religions »).<br>1 jour réel = 2 ans dans le jeu.` },
   { cible: '#wf-menu', ico: 'bars', titre: () => 'Le menu',
     texte: () => `<b>Mon pays</b> : économie et recherche. <b>Usines</b> : fabriquer des produits. <b>Armées</b>, <b>Alliances</b> (blocs), <b>Marché</b> pour acheter et vendre, <b>Classement</b> et <b>Messages</b>.` },
+  { cible: '.wf-menu-item[data-panneau="strategie"]', ico: 'chess', titre: () => 'Votre stratégie',
+    texte: () => `Choisissez une <b>politique</b> et une <b>ambition</b>, accomplissez les <b>missions du jour</b>, et tranchez les <b>décisions</b> qui se présentent. Votre <b>conseiller</b> vous signale ce qui ne va pas.` },
   { cible: '#wf-objectifs', ico: 'bullseye', titre: () => 'Vos objectifs',
     texte: () => `Ici, l'objectif suivant vous dit quoi faire et comment. Suivez-les un par un : ils vous apprennent tout le jeu.` },
   { cible: '[data-panneau="aide"]', ico: 'book-open', titre: () => 'Besoin d\'aide ?',
@@ -1584,6 +1621,36 @@ const ACTIONS = {
     confirmer(`${ico('burst')} Déclarer la guerre à ${esc(p?.nom)} ?`,
       `Coût : 10 d'influence. Votre propre protection de nouveau venu prend fin.${bloc ? `<br><b>${esc(p.nom)} appartient au bloc ${esc(bloc.nom)} : ses ${bloc.membres.length - 1} alliés entreront aussi en guerre contre vous.</b>` : ''}`,
       'Déclarer la guerre', () => agir('guerre', { pays: +d.pays }), true);
+  },
+  onglet_strat: d => { S[d.cle] = d.onglet; majPanneau(true); $('#wf-panneau-corps').scrollTop = 0; },
+  ouvrir_onglet: d => { S[d.cle] = d.onglet; ouvrirPanneau(d.panneau, { garder: true }); },
+  decision_voir: () => {
+    const x = S.moi?.choix?.decision;
+    if (x) modale(`<div class="wf-modale-tete">${ico(x.icone)}<h2>${esc(x.titre)}</h2></div>${contenuDecision(S)}`);
+  },
+  decider: async d => { fermerModale(); const r = await agir('decider', { id: d.id, k: +d.k }, true); if (r.ok) toast(r.msg, 'ok', 'scale-balanced'); },
+  politique: d => agir('politique', { id: d.id }),
+  ambition: d => agir('ambition', { id: d.id }),
+  mission_prime: d => agir('mission_prime', { k: +d.k }),
+  mission_changer: d => agir('mission_changer', { k: +d.k }),
+  accord_rompre: d => agir('accord_rompre', { pays: +d.pays }),
+  embargo: d => agir('embargo', { pays: +d.pays }),
+  resolution: d => agir('resolution', { id: d.id, pays: d.champ ? +val(d.champ) : undefined }),
+  voter: d => agir('voter', { pour: d.pour === '1' }),
+  projet: d => agir('projet', { id: d.id, part: +d.part }),
+  projet_abandonner: d => confirmer('Abandonner ce grand projet ?', 'Vous récupérez 70 % de ce que vous y avez mis.', 'Abandonner', () => agir('projet_abandonner', { id: d.id }), true),
+  paix_form: d => {
+    const p = S.pays.get(+d.pays);
+    modaleOk = () => agir('proposer', { pays: +d.pays, genre: 'paix', clause: val('paix-clause'), montant: +val('paix-montant') || 0 });
+    modale(`<div class="wf-modale-tete">${ico('dove')}<h2>Paix avec ${esc(p?.nom)}</h2></div><p>L'offre est envoyée, l'autre pays accepte ou refuse. La paix est suivie d'une trêve de 24 heures.</p>
+      <div class="wf-form"><label>Conditions<select id="paix-clause">
+        <option value="blanche">Paix blanche : chacun garde ce qu'il a pris</option>
+        <option value="exige">Il me verse des réparations</option>
+        <option value="paie">Je lui verse des réparations</option>
+        <option value="recupere">Il me rend mes provinces d'origine</option>
+        <option value="rend">Je lui rends ses provinces d'origine</option></select></label>
+        <label>Montant des réparations <small>(crédits, si vous en demandez ou en offrez)</small><input type="number" id="paix-montant" min="0" step="100" value="10000"></label></div>
+      <div class="wf-boutons fin"><button class="wf-btn secondaire" data-act="fermer_modale">Annuler</button><button class="wf-btn" data-act="modale_ok">${ico('paper-plane')} Envoyer l'offre</button></div>`);
   },
   proposer: d => agir('proposer', { pays: +d.pays, genre: d.genre }),
   repondre: d => agir('repondre', { pays: +d.pays, genre: d.genre, accepte: d.accepte === '1' }),

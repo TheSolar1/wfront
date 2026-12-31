@@ -177,7 +177,7 @@ pub const POLITIQUES: &[Politique] = &[
     po("nationalisme", "Nationalisme", "flag", "monde", "La nation avant tout : fierté et ardeur, mais peu d'amis.", &[("opinion", 5.0), ("attaque", 0.05), ("influence", -0.20), ("commerce", -0.15)]),
 ];
 
-pub const COUT_POLITIQUE: f64 = 25.0;
+pub const COUT_POLITIQUE: f64 = 50.0;
 /// Delai avant de changer a nouveau dans le meme domaine (s).
 pub const DELAI_POLITIQUE: i64 = 12 * 3600;
 /// Technologies a posseder pour le 2e, 3e et 4e emplacement.

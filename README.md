@@ -14,9 +14,12 @@ A multiplayer strategy and war game in the browser: you lead a country, grow it,
 | **Ores and crafting** | 4 ores (common, rare, radioactive, legendary), extracted by quarries and mines. The refinery turns them into metal, rare earths, uranium, or any of the **118 elements** of the periodic table (legendary ones decay quickly). The factory assembles **105 products** across 8 tiers, from steel to the **black hole**. |
 | **Buildings** | 29 buildings (city, farms, mines, wells, thermal/solar/nuclear plants, industry, labs, warehouses, bank, hospital, barracks, armor factory, air base, shipyard, silo, surface-to-air battery, fortifications, radar…), 5 levels (8 with "Great works"). |
 | **Technologies** | 48 technologies in 4 interlocking branches (military, economy, diplomacy, industry). Research queue. |
-| **Units** | 17 units: infantry, special forces (stealth), armored vehicles, tanks, artillery, mobile AA, fighters, helicopters, bombers, drones, frigates, destroyers, submarines (stealth), aircraft carriers, cruise, ballistic and nuclear missiles (yield depends on the fissile material and explosives loaded; casualties depend on population density), antimatter and black hole bombs. |
+| **Units** | More than 50 units, many of them real models (Rafale, F-35, Leopard 2, Leclerc, Abrams, FREMM, Charles de Gaulle…) grouped by family: infantry, special forces (stealth), armored vehicles, tanks, artillery, mobile AA, fighters, helicopters, bombers, drones, frigates, destroyers, submarines (stealth), aircraft carriers, cruise, ballistic and nuclear missiles (yield depends on the fissile material and explosives loaded; casualties depend on population density), antimatter and black hole bombs. |
 | **Real-time war** | Pathfinding movement, assaults, terrain and fortification bonuses, ranged bombardment, air raids with interception (batteries, AA, enemy fighters), interceptable missiles, nuclear strikes (irradiated zone, global alert), capital capture and government relocation, amphibious operations. |
 | **Diplomacy** | War, peace, non-aggression pacts, resource aid, espionage (sabotage, tech theft, destabilization), protection for new players. |
+| **Strategy** | Policies (one per domain, each with a trade-off; more slots as you research), national ambitions with three tiers of permanent bonuses, decisions to take every few hours (the safe option is chosen for you after 12 hours), three daily missions, medals, and an adviser that points out what needs attention. |
+| **World politics** | Trade agreements that pay both sides, embargoes, a World Council where nations vote on resolutions (sanctions, peacekeepers, truce, nuclear ban…), nine great projects that exist only once in the world, and peace terms (reparations, returned provinces) followed by a 24-hour truce. |
+| **Pacing** | Early technologies take minutes, late ones hours; the whole tree takes about a week of good play, then the nuclear project at least 14 real days. Buildings cost more the more you own of the same type. `cargo test --release partie_type -- --ignored --nocapture` simulates two weeks of play. |
 | **Blocs** | NATO-style alliances: automatic collective defense, shared vision and radars, common treasury, private chat channel, applications and invitations. |
 | **World market** | Prices shared by everyone, rising on purchases and falling on sales. |
 | **Rankings** | Overall, military, economy, territory, technology, population, diplomacy, victories, blocs. |
@@ -178,6 +181,8 @@ src/
   monde.rs   world state, hexagonal geometry, map generation
   jeu.rs     rules: economy, construction, research, movement, combat,
              raids, missiles, diplomacy, blocs, market, espionage
+  strategie.rs   policies, ambitions, decisions, missions, medals
+  diplomatie.rs  trade, embargoes, World Council, great projects, peace terms
   front.rs   OpenFront-style troops and offensives (right-click)
   fabrication.rs  ores, 118 elements, refinery, 105 factory recipes
   admin.rs   admin key (Ed25519 signed challenge)
@@ -191,6 +196,7 @@ static/
   js/carte.js          Three.js 3D rendering
   js/modeles.js        detailed 3D models of the 32 buildings (windows, roofs, tanks, vehicles…)
   js/panneaux.js       panels (country, construction, armies, research…)
+  js/strategie.js      strategy and diplomacy panels
   img/solid/           VEX icons
   vendor/              Three.js (served locally, no CDN)
 ```

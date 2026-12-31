@@ -670,4 +670,60 @@ mod rythme {
                 p.nom, b.cases, p.pop, b.prod[0], b.conso[0], b.recettes_tva, b.prod[2], b.recherche, b.influence, p.troupes, b.troupes_max, p.res, b.stock, b.emplois, b.actifs, p.opinion, b.elec_prod, b.elec_cons);
         }
     }
+
+    /// Partie type : France seule, un joueur raisonnable qui passe 4 fois par
+    /// jour, 14 jours. Affiche ce qu'il possede chaque soir.
+    #[test]
+    #[ignore]
+    fn partie_type() {
+        let regles = Regles { protection_s: 0, vitesse: 1.0, monde_reel: true, largeur_monde: 2124 };
+        let mut m = Monde::generer_monde_reel(2124, 5);
+        let u = joueur(100);
+        let k = pays_reels().iter().position(|p| p.code == "FR").unwrap() + 1;
+        jeu::commande(&mut m, &u, &json!({"action": "rejoindre", "nom": "France", "pays_reel": k, "couleur": COULEURS_PAYS[0], "spe": "industrielle"}), &regles).unwrap();
+        let pid = *m.pays.keys().next().unwrap();
+        let miennes: Vec<usize> = (0..m.cases.len()).filter(|&i| m.cases[i].proprio == Some(pid)).collect();
+        println!("depart : {:?}", m.pays[&pid].res);
+        let mut refus: std::collections::BTreeMap<String, u32> = Default::default();
+        for jour in 1..=14 {
+            for passage in 0..4 {
+                // Decision, recherche, batiments
+                let decision = m.pays[&pid].strat.decision.as_ref().map(|d| d.id.clone());
+                if let Some(id) = decision { let _ = jeu::commande(&mut m, &u, &json!({"action": "decider", "id": id, "k": 0}), &regles); }
+                let mut techs: Vec<_> = TECHS.iter().filter(|t| !m.pays[&pid].a(t.id)).collect();
+                techs.sort_by(|a, b| a.cout.total_cmp(&b.cout));
+                for t in techs { let _ = jeu::commande(&mut m, &u, &json!({"action": "rechercher", "tech": t.id}), &regles); }
+                for tour in 0..12 {
+                    let b = &jeu::bilans(&m)[&pid];
+                    let mut l: Vec<&str> = if b.elec_ratio < 1.0 { vec!["centrale_thermique"] } else if b.travail < 0.85 { vec!["ville", "centrale_thermique"] } else { vec!["mine", "laboratoire", "ville", "puits_petrole", "centre_commercial", "carriere", "entrepot", "usine", "caserne", "hopital", "ambassade"] };
+                    let n = l.len(); l.rotate_left((tour + passage + jour) % n);
+                    let id = l[0];
+                    let mut dernier = String::new();
+                    let mut ok = false;
+                    let d = bat(id).unwrap();
+                    // Une case qui convient (chaque commande recalcule le bilan : on evite d'essayer au hasard).
+                    let depart = (tour * 1301 + passage * 131 + jour * 977) % miennes.len();
+                    let i = miennes.iter().cycle().skip(depart).take(miennes.len()).copied().find(|&i| {
+                        let c = &m.cases[i];
+                        c.bat.is_none() && c.terrain != T_MONTAGNE && est_terre(c.terrain) && (d.depot == D_AUCUN || c.depot == d.depot) && (!d.cote || m.est_cote(i)) && !m.pays[&pid].chantiers.iter().any(|x| x.case == i)
+                    });
+                    match i {
+                        None => dernier = "aucune case".into(),
+                        Some(i) => match jeu::commande(&mut m, &u, &json!({"action": "construire", "case": i, "bat": id}), &regles) {
+                            Ok(_) => ok = true,
+                            Err(e) => dernier = e,
+                        },
+                    }
+                    if !ok { *refus.entry(format!("{id} : {dernier}").chars().take(90).collect()).or_default() += 1; }
+                }
+                for _ in 0..12 { jeu::tick(&mut m, 1800.0); }
+            }
+            let b = &jeu::bilans(&m)[&pid];
+            let p = &m.pays[&pid];
+            println!("j{:2} cr {:8.0} (+{:5.0} -{:4.0}/min) min {:6.0} (+{:4.0} -{:4.0}) stock {:6.0} rech +{:4.0} techs {:2} pop {:6.0}k travail {:.2} elec {:.2} opinion {:3.0} infl {:4.0} troupes {:6.0}/{:6.0} bats {} chantiers {} revoltes {} missions {:?}",
+                jour, p.res[0], b.prod[0], b.conso[0], p.res[2], b.prod[2], b.conso[2], b.stock, b.recherche, p.techs.len(), p.pop, b.travail, b.elec_ratio, p.opinion, p.influence, p.troupes, b.troupes_max, b.niv.values().sum::<u32>(), p.chantiers.len(), m.revoltes.len(), p.recherche);
+        }
+        println!("refus {refus:#?}");
+        for e in m.evenements.iter().rev().take(25) { println!("  {}", e.texte); }
+    }
 }

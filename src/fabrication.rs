@@ -472,7 +472,7 @@ pub fn texte_effet(e: &Effet) -> String {
         "construction" => format!("+{} de vitesse de construction par unité (max +{})", pct(e.par_unite), pct(e.max)),
         "electricite" => format!("+{} d'électricité par unité (max +{})", e.par_unite, e.max),
         "croissance" => format!("+{} de croissance de la population par unité (max +{})", pct(e.par_unite), pct(e.max)),
-        "invention" => format!("+{} d'inventions des laboratoires par unité (max +{})", pct(e.par_unite), pct(e.max)),
+        "invention" => format!("+{} de percées des laboratoires par unité (max +{})", pct(e.par_unite), pct(e.max)),
         "interception" => format!("+{} de chances d'abattre un missile par unité (max +{})", pct(e.par_unite), pct(e.max)),
         _ => format!("+{} de crédits par unité (max +{})", pct(e.par_unite), pct(e.max)),
     }

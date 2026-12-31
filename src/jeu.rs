@@ -308,9 +308,10 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         rech *= 1.0 + 0.08 * p.niv("sciences");
         b.recherche = rech * fm(mo.recherche);
 
-        let mut infl = 0.3 + 0.5 * b.n("capitale") + 1.5 * b.n("ambassade") * ratio;
-        if p.a("dip_traites") { infl += 1.0; }
-        if p.a("dip_onu") { infl += 5.0; }
+        // Rare : ce qu'on en fait (politiques, votes, embargos) est un choix.
+        let mut infl = 0.06 + 0.1 * b.n("capitale") + 0.3 * (b.n("ambassade") * ratio).powf(0.8);
+        if p.a("dip_traites") { infl += 0.15; }
+        if p.a("dip_onu") { infl += 0.5; }
         let mut mult_i = 1.0;
         mult_i += 0.06 * p.niv("rayonnement");
         if spe == "diplomatique" { mult_i += 0.30; }
@@ -350,7 +351,19 @@ pub fn niveau_max(p: &Pays) -> u8 {
     if p.a("ind_grands_travaux") { 8 } else { 5 }
 }
 
+/// Prix d'un batiment : il monte avec le nombre de niveaux du meme type deja
+/// possedes (+6 % chacun au-dela de 3), pour qu'il faille varier et choisir.
 pub fn cout_batiment(p: &Pays, d: &BatDef, niv: u8) -> Res {
+    let n = p.nb_bat.get(d.id).copied().unwrap_or(0) + p.chantiers.iter().filter(|c| c.bat == d.id).count() as u32;
+    let k = 1.06f64.powi(n.saturating_sub(3).min(150) as i32);
+    let mut c = cout_base(p, d, niv);
+    c[CR] = (c[CR] * k).round();
+    c[ME] = (c[ME] * k.sqrt()).round();
+    c
+}
+
+/// Prix sans la hausse due au nombre (sert aussi aux remboursements).
+pub fn cout_base(p: &Pays, d: &BatDef, niv: u8) -> Res {
     let f = 1.7f64.powi(niv as i32 - 1);
     let mut c = d.cout.map(|v| (v * f).round());
     c[ME] = (c[ME] * (1.0 - 0.03 * p.niv("siderurgie"))).round();
@@ -378,11 +391,11 @@ pub fn cout_recherche(p: &Pays, id: &str) -> Option<f64> {
         Some(a) => {
             let d = amelioration(a)?;
             let n = p.niv(a);
-            (n < d.max as f64).then(|| (d.cout * 1.5f64.powf(n)).round())
+            (n < d.max as f64).then(|| cout_amelio(d, n))
         }
         None => {
             let d = tech(id)?;
-            (!p.a(id)).then_some(d.cout)
+            (!p.a(id)).then_some(cout_tech(d))
         }
     }
 }
@@ -408,7 +421,9 @@ pub fn manque_finale(p: &Pays) -> Vec<&'static str> {
 
 /// Prix (credits) d'un point de recherche et d'un point d'influence au marche.
 pub const PRIX_POINT_RECHERCHE: f64 = 12.0;
-pub const PRIX_INFLUENCE: f64 = 30.0;
+/// L'influence sert aux politiques, au Conseil et aux embargos : l'acheter
+/// coute cher, sinon la diplomatie ne vaut plus rien.
+pub const PRIX_INFLUENCE: f64 = 150.0;
 
 /// Prix d'une unite achetee toute faite au marche : son cout converti en
 /// credits aux prix du jour, x1,5 (x2,5 sans la technologie).
@@ -692,14 +707,15 @@ fn cout_recherche_valide(id: &String) -> bool {
 /// Volatilite des prix (ecart type relatif par racine de seconde) et
 /// probabilite par seconde d'un choc sur une ressource donnee.
 const VOLATILITE: f64 = 0.012;
-const CHOC_PAR_S: f64 = 0.004;
+const CHOC_PAR_S: f64 = 0.0002;
 
 fn marche(m: &mut Monde, dt: f64, rng: &mut impl Rng) {
     for c in m.cours.values_mut() {
         *c += (1.0 - *c) * (0.003 * dt).min(1.0);
     }
     m.cours.retain(|_, c| (*c - 1.0).abs() > 0.005);
-    for i in 1..NB_RES {
+    // La case 1 (nourriture) n'existe plus dans le jeu.
+    for i in 2..NB_RES {
         let base = RESSOURCES[i].prix_base;
         // Bruit gaussien (Box-Muller)
         let (u1, u2): (f64, f64) = (rng.gen_range(1e-9..1.0), rng.gen());
@@ -1370,7 +1386,7 @@ fn initialiser_pays(m: &mut Monde, pid: u32, cap: usize, regles: &Regles) {
     p.capitale = cap;
     p.res = [1500.0, 0.0, 650.0, 0.0, 0.0, 0.0];
     p.pop = 120.0;
-    p.influence = 20.0;
+    p.influence = 70.0;
     p.recherche_stock = if p.spe == "scientifique" { 160.0 } else { 80.0 };
     p.techs.clear();
     p.amelio.clear();
@@ -1414,7 +1430,7 @@ pub fn niveau_atelier(b: &Bilan, atelier: &str) -> f64 {
 }
 
 /// Credits par point de recherche pour acheter un plan au marche.
-pub const PRIX_PLAN: f64 = 5.0;
+pub const PRIX_PLAN: f64 = 15.0;
 
 /// Prix d'un plan (technologie, ou « am:<id> » pour le niveau suivant d'une
 /// amelioration). None si deja acquis ou inconnu.
@@ -1423,9 +1439,10 @@ pub fn prix_plan(p: &Pays, id: &str) -> Option<f64> {
     cout_recherche(p, id).map(|c| (c * PRIX_PLAN * k).round())
 }
 
-/// Les laboratoires inventent parfois tout seuls une technologie (environ
-/// 5 % de chances par minute et par niveau, deux fois plus pour une elite
-/// scientifique) : de preference les moins cheres.
+/// Percee : de temps en temps, les laboratoires avancent d'un coup de
+/// 40 minutes de recherche. Une par 12 heures avec un niveau de laboratoire,
+/// une par 4 heures avec neuf. Jamais de technologie offerte en entier :
+/// l'arbre (et l'arme nucleaire au bout) doit se meriter.
 fn inventions(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64, rng: &mut impl Rng) {
     let ids: Vec<u32> = m.pays.keys().copied().collect();
     for pid in ids {
@@ -1435,21 +1452,24 @@ fn inventions(m: &mut Monde, bl: &HashMap<u32, Bilan>, dt: f64, rng: &mut impl R
             continue;
         }
         let k = (if p.spe == "scientifique" { 2.0 } else { 1.0 }) * (1.0 + fab::effet(&p.stock, "invention"));
-        let chance = (0.05 / 60.0 * b.n("laboratoire") * b.elec_ratio * k * dt).min(0.5);
+        let chance = (b.n("laboratoire").sqrt() / (12.0 * 3600.0) * b.elec_ratio * k * dt).min(0.5);
         if !rng.gen_bool(chance) {
             continue;
         }
-        let dispo: Vec<(&str, f64)> = TECHS.iter().filter(|t| !p.a(t.id) && t.prereq.iter().all(|q| p.a(q))).map(|t| (t.id, 1.0 / t.cout.max(1.0))).collect();
-        let total: f64 = dispo.iter().map(|(_, w)| w).sum();
-        if total <= 0.0 {
-            continue;
-        }
-        let mut x = rng.gen::<f64>() * total;
-        let Some(&(id, _)) = dispo.iter().find(|(_, w)| { x -= w; x <= 0.0 }).or(dispo.last()) else { continue };
-        let id = id.to_string();
-        let nom = nom_recherche(&id).unwrap_or_default();
-        m.pays.get_mut(&pid).unwrap().techs.push(id);
-        m.evenement(Some(pid), "recherche", format!("Vos laboratoires ont mis au point : {} !", nom), None);
+        let pts = (b.recherche * 40.0).round();
+        let p = m.pays.get_mut(&pid).unwrap();
+        // La technologie finale garde son delai : le surplus attend en reserve.
+        let texte = match p.recherche.clone().filter(|t| t != TECH_FINALE) {
+            Some(t) => {
+                p.recherche_prog += pts;
+                format!("Percée de vos laboratoires : +{} points sur {}.", pts, nom_recherche(&t).unwrap_or_default())
+            }
+            None => {
+                p.recherche_stock += pts;
+                format!("Percée de vos laboratoires : +{} points de recherche.", pts)
+            }
+        };
+        m.evenement(Some(pid), "recherche", texte, None);
     }
 }
 
@@ -1842,6 +1862,9 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
         let p = m.pays.get_mut(pid).unwrap();
         if p.elimine {
             continue;
+        }
+        if p.nb_bat != b.niv {
+            p.nb_bat = b.niv.clone();
         }
         // Le stockage limite seulement ce que la PRODUCTION ajoute : ce qui
         // est deja au-dessus (dons de l'admin, achats, butin) n'est pas perdu.
@@ -3029,7 +3052,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let p = m.pays.get(&pid).unwrap();
             let pos = p.chantiers.iter().position(|c| c.id == id).ok_or("Chantier introuvable.")?;
             let c = p.chantiers[pos].clone();
-            let cout = bat(&c.bat).map(|d| cout_batiment(p, d, c.niv)).unwrap_or([0.0; NB_RES]);
+            let cout = bat(&c.bat).map(|d| cout_base(p, d, c.niv)).unwrap_or([0.0; NB_RES]);
             let p = m.pays.get_mut(&pid).unwrap();
             p.chantiers.remove(pos);
             rembourser(p, &cout, 0.5);
@@ -3961,7 +3984,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let p = m.pays.get_mut(&pid).unwrap();
             let (dispo, prix_u) = match quoi {
                 "recherche" => (p.recherche_stock, PRIX_POINT_RECHERCHE / 2.0),
-                "influence" => (p.influence, PRIX_INFLUENCE / 2.0),
+                "influence" => (p.influence, PRIX_INFLUENCE / 5.0),
                 _ => return Err("Service inconnu.".into()),
             };
             if dispo < qte {
@@ -4191,6 +4214,7 @@ fn rejoindre(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Result<
         qualifs: BTreeMap::new(),
         qualif_formation: vec![],
         lanceurs: vec![],
+        nb_bat: Default::default(),
         strat: Default::default(),
     });
     let installe = match reel {

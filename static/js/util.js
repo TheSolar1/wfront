@@ -109,7 +109,19 @@ export class Grille {
 }
 
 /** Couts identiques a jeu.rs (cout_batiment / cout_unite). */
-export function coutBatiment(def, niv, mods, spe) {
+/** Prix du niveau suivant d'une amelioration (comme cout_amelio, defs.rs). */
+export const coutAmelio = (def, n) => Math.round(def.cout * 8 * Math.pow(1.6, n));
+/** Prix d'un batiment. `moi` : la nation, car le prix monte de 6 % par niveau
+ *  du meme type deja possede au-dela de 3 (cout_batiment, jeu.rs). */
+export function coutBatiment(def, niv, mods, spe, moi) {
+  const c = coutBase(def, niv, mods, spe);
+  const n = (moi?.nb_bat?.[def.id] || 0) + (moi?.chantiers || []).filter(x => x.bat === def.id).length;
+  const k = Math.pow(1.06, Math.min(150, Math.max(0, n - 3)));
+  c[0] = Math.round(c[0] * k);
+  c[2] = Math.round(c[2] * Math.sqrt(k));
+  return c;
+}
+function coutBase(def, niv, mods, spe) {
   const f = Math.pow(1.7, niv - 1);
   const c = def.cout.map(v => Math.round(v * f));
   c[2] = Math.round(c[2] * (1 - 0.03 * (mods?.siderurgie || 0)));

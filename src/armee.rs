@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 /// Soldats necessaires pour servir une unite de materiel.
 pub fn equipage(id: &str) -> f64 {
-    match id {
+    match famille(id) {
         "infanterie" => 10.0,
         "forces_speciales" => 5.0,
         "exosoldat" => 2.0,

@@ -197,7 +197,7 @@ pub const RESOLUTIONS: &[ResolutionDef] = &[
     ResolutionDef { id: "solidarite", nom: "Fonds de solidarité", icone: "hand-holding-heart", cible: false, jours: 3, desc: "Les nations moins peuplées que la moyenne gagnent 15 % de crédits en plus, les autres en perdent 4 %." },
 ];
 
-pub const COUT_RESOLUTION: f64 = 40.0;
+pub const COUT_RESOLUTION: f64 = 80.0;
 pub const DUREE_VOTE: i64 = 24 * 3600;
 const DELAI_RESOLUTION: i64 = 48 * 3600;
 
@@ -522,10 +522,10 @@ pub fn commande(m: &mut Monde, pid: u32, b: &Bilan, cmd: &Value) -> Result<Strin
                 return Err("Pas d'embargo contre un allié.".into());
             }
             let p = m.pays.get_mut(&pid).unwrap();
-            if p.influence < 15.0 {
-                return Err("Décréter un embargo coûte 15 d'influence.".into());
+            if p.influence < 25.0 {
+                return Err("Décréter un embargo coûte 25 d'influence.".into());
             }
-            p.influence -= 15.0;
+            p.influence -= 25.0;
             rompre(m, pid, c);
             m.propositions.retain(|x| !(x.genre == "commerce" && ((x.de == pid && x.a == c) || (x.de == c && x.a == pid))));
             m.diplo.embargos.push(Embargo { de: pid, contre: c, depuis: maint });

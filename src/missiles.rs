@@ -114,7 +114,7 @@ pub fn nom_lanceur(l: &str) -> &'static str {
 }
 
 fn a_materiel(p: &Pays, ids: &[&str]) -> bool {
-    ids.iter().any(|t| p.materiel.get(*t).copied().unwrap_or(0) > 0)
+    p.materiel.iter().any(|(t, &n)| n > 0 && ids.contains(&famille(t)))
 }
 
 const NAVIRES_SURFACE: [&str; 3] = ["fregate", "destroyer", "porte_avions"];
@@ -159,7 +159,7 @@ pub fn depart(m: &Monde, pid: u32, id: &str, cible: usize) -> Result<(usize, f64
             }
             "avion" | "bombardier" => {
                 let types: &[&str] = if l == "avion" { &AVIONS_PORTEURS } else { &["bombardier"] };
-                let rayon = types.iter().filter(|t| p.materiel.get(**t).copied().unwrap_or(0) > 0).filter_map(|t| unite(t)).map(|u| u.portee).fold(0.0, f64::max) * e;
+                let rayon = p.materiel.iter().filter(|(t, &n)| n > 0 && types.contains(&famille(t))).filter_map(|(t, _)| unite(t)).map(|u| u.portee).fold(0.0, f64::max) * e;
                 if rayon > 0.0 {
                     if let Some((c, d)) = crate::armee::base_proche(m, pid, "aeroport", cible) {
                         garder(c, (d as f64 - rayon).max(1.0), l, portee, &mut best);
@@ -307,10 +307,11 @@ pub fn couler(m: &mut Monde, pid: u32, d: u32, missile: &str, cible: usize, rng:
         return None;
     }
     let p = m.pays.get_mut(&d)?;
-    let types: Vec<String> = ["fregate", "destroyer", "sous_marin", "porte_avions"]
+    let types: Vec<String> = p
+        .materiel
         .iter()
-        .filter(|t| p.materiel.get(**t).copied().unwrap_or(0) > 0)
-        .map(|t| t.to_string())
+        .filter(|(t, &n)| n > 0 && unite(t).map(|u| u.domaine == DOM_MER).unwrap_or(false))
+        .map(|(t, _)| t.clone())
         .collect();
     if types.is_empty() {
         return None;
@@ -326,6 +327,22 @@ pub fn couler(m: &mut Monde, pid: u32, d: u32, missile: &str, cible: usize, rng:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modeles_reels_coherents() {
+        for (id, f) in FAMILLES {
+            let (u, g) = (unite(id).unwrap(), unite(f).unwrap());
+            assert_eq!((u.domaine, u.batiment), (g.domaine, g.batiment), "{}", id);
+            assert!(tech(u.tech).is_some(), "{}", id);
+        }
+        // Un Rafale porte des missiles comme n'importe quel chasseur.
+        let mut m = Monde::generer(40, 30, 3);
+        crate::essais::fonder(&mut m, 1, &crate::jeu::Regles { protection_s: 0, vitesse: 1.0, monde_reel: false, largeur_monde: 500 });
+        let p = m.pays.values_mut().next().unwrap();
+        assert!(!a_materiel(p, &AVIONS_PORTEURS));
+        p.materiel.insert("rafale".into(), 1);
+        assert!(a_materiel(p, &AVIONS_PORTEURS));
+    }
 
     #[test]
     fn catalogue_coherent() {
