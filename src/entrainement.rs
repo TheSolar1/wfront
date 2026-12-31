@@ -184,9 +184,7 @@ pub fn parachuter(m: &mut Monde, pid: u32, i: usize, n: f64, maint: i64) -> Resu
         if !m.en_guerre(pid, d) {
             return Err(format!("Vous n'êtes pas en guerre contre {}.", m.nom_pays(d)));
         }
-        if m.pays.get(&d).map(|p| p.protection > maint).unwrap_or(false) {
-            return Err("Cette nation est encore sous protection.".into());
-        }
+        crate::equilibre::viser(m, pid, Some(d), maint)?;
     }
     let portee = m.portee(PORTEE_PARA);
     let (_, d) = crate::armee::base_proche(m, pid, "aeroport", i).filter(|&(_, d)| d <= portee).ok_or(format!("Il faut une base aérienne à moins de {} cases.", portee))?;

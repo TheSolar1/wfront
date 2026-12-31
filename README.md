@@ -16,13 +16,14 @@ A multiplayer strategy and war game in the browser: you lead a country, grow it,
 | **Technologies** | 48 technologies in 4 interlocking branches (military, economy, diplomacy, industry). Research queue. |
 | **Units** | More than 50 units, many of them real models (Rafale, F-35, Leopard 2, Leclerc, Abrams, FREMM, Charles de Gaulle…) grouped by family: infantry, special forces (stealth), armored vehicles, tanks, artillery, mobile AA, fighters, helicopters, bombers, drones, frigates, destroyers, submarines (stealth), aircraft carriers, cruise, ballistic and nuclear missiles (yield depends on the fissile material and explosives loaded; casualties depend on population density), antimatter and black hole bombs. |
 | **Real-time war** | Pathfinding movement, assaults, terrain and fortification bonuses, ranged bombardment, air raids with interception (batteries, AA, enemy fighters), interceptable missiles, nuclear strikes (irradiated zone, global alert), capital capture and government relocation, amphibious operations. |
-| **Diplomacy** | War, peace, non-aggression pacts, resource aid, espionage (sabotage, tech theft, destabilization), protection for new players. |
+| **Diplomacy** | War, peace, non-aggression pacts, resource aid, espionage (sabotage, tech theft, destabilization), new countries cannot be attacked for 7 days unless they attack first, and declaring war on a much smaller country costs influence and opinion. |
+| **Vassals** | A losing country may choose to surrender: it keeps its territory, pays 10% of its credits to its overlord and follows it to war, until it pays a ransom or revolts. |
 | **Strategy** | Policies (one per domain, each with a trade-off; more slots as you research), national ambitions with three tiers of permanent bonuses, decisions to take every few hours (the safe option is chosen for you after 12 hours), three daily missions, medals, and an adviser that points out what needs attention. |
 | **World politics** | Trade agreements that pay both sides, embargoes, a World Council where nations vote on resolutions (sanctions, peacekeepers, truce, nuclear ban…), nine great projects that exist only once in the world, and peace terms (reparations, returned provinces) followed by a 24-hour truce. |
 | **Pacing** | Early technologies take minutes, late ones hours; the whole tree takes about a week of good play, then the nuclear project at least 14 real days. Buildings cost more the more you own of the same type. `cargo test --release partie_type -- --ignored --nocapture` simulates two weeks of play. |
 | **Blocs** | NATO-style alliances: automatic collective defense, shared vision and radars, common treasury, private chat channel, applications and invitations. |
 | **World market** | Prices shared by everyone, rising on purchases and falling on sales. |
-| **Rankings** | Overall, military, economy, territory, technology, population, diplomacy, victories, blocs. |
+| **Rankings** | Overall, military, economy, territory, technology, population, diplomacy, victories, blocs, plus a weekly ranking of progress relative to size, with influence prizes every Monday. |
 | **Social** | Journal (country events and world news), world and bloc messaging, notifications. |
 
 Every nation is played by a real player (no computer-controlled nations).
@@ -167,7 +168,7 @@ The VEX session lasts one hour (`datecra` in `loginc`). A game already open keep
 | `largeur_monde` | `2124` | Width of the world map (2124 × 1111 = 2.36 million hexes); the height follows real proportions. Admin "new map" also accepts `{"largeur": n}` |
 | `carte_largeur`, `carte_hauteur`, `graine` | `384`, `240`, `0` | Size of the random map (`aleatoire`). `graine` changes deposits, and the whole map with `aleatoire` (0: random) |
 | `vitesse` | `1.0` | Speeds up the whole game (tests) |
-| `protection_heures` | `2` | How long a new country cannot be attacked |
+| `protection_jours` | `7` | Days during which a new country cannot be attacked (unless it attacks first) |
 | `sauvegarde`, `intervalle_sauvegarde_s` | `data/monde.json`, `30` | World file and save frequency |
 
 To start from a fresh world: stop the server, delete `data/monde.json`, restart.
@@ -182,6 +183,8 @@ src/
   jeu.rs     rules: economy, construction, research, movement, combat,
              raids, missiles, diplomacy, blocs, market, espionage
   strategie.rs   policies, ambitions, decisions, missions, medals
+  vassaux.rs     surrender, tribute, ransom, revolt, who follows whom to war
+  equilibre.rs   newcomer protection, giants' penalty, weekly ranking
   diplomatie.rs  trade, embargoes, World Council, great projects, peace terms
   front.rs   OpenFront-style troops and offensives (right-click)
   fabrication.rs  ores, 118 elements, refinery, 105 factory recipes

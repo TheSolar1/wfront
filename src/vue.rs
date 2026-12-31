@@ -493,6 +493,10 @@ pub fn etat(ctx: &Contexte, pid: Option<u32>, suivi: &mut Suivi) -> String {
             o.insert("bilan".into(), json!(b));
             o.insert("scores".into(), jeu::scores(p, &b));
             o.insert("choix".into(), crate::strategie::vue(p, &b));
+            if let Some(s) = crate::vassaux::suzerain(m, p.id) {
+                o.insert("suzerain".into(), json!(s));
+                o.insert("rancon".into(), json!(crate::vassaux::rancon(&b)));
+            }
             o.insert("voix".into(), json!(crate::diplomatie::voix(p, &b)));
             o.insert("accords_max".into(), json!(crate::diplomatie::accords_max(p)));
             o.insert(
@@ -593,5 +597,6 @@ pub fn publics(m: &Monde, bl: &HashMap<u32, Bilan>) -> Value {
         "blocs": m.blocs.values().collect::<Vec<_>>(),
         "classement": classement(m, bl),
         "diplo": crate::diplomatie::vue(m),
+        "semaine": crate::equilibre::vue(m, bl),
     })
 }

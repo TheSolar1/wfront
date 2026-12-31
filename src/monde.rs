@@ -566,6 +566,9 @@ pub struct Monde {
     /// Accords, embargos, Conseil mondial, grands projets (diplomatie.rs).
     #[serde(default)]
     pub diplo: crate::diplomatie::Diplo,
+    /// Classement de la semaine (equilibre.rs).
+    #[serde(default)]
+    pub semaine: crate::equilibre::Semaine,
     #[serde(skip)]
     pub effets: Vec<Effet>,
     /// Carte du monde reel (vrais pays jouables).
@@ -709,6 +712,10 @@ impl Monde {
 
     pub fn meme_bloc(&self, a: u32, b: u32) -> bool {
         if a == b {
+            return true;
+        }
+        // Suzerain et vassaux sont dans le meme camp.
+        if crate::vassaux::lies(self, a, b) {
             return true;
         }
         match (self.pays.get(&a).and_then(|p| p.bloc), self.pays.get(&b).and_then(|p| p.bloc)) {
@@ -1244,6 +1251,7 @@ impl Monde {
             version: 8,
             bots_admin: None,
             diplo: Default::default(),
+            semaine: Default::default(),
             cours: BTreeMap::new(),
             effets: Vec::new(),
             monde_reel: false,

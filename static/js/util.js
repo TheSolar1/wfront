@@ -46,6 +46,7 @@ export function duree(s) {
   const m = Math.floor(s / 60), r = s % 60;
   if (m < 60) return m + ' min' + (r ? ' ' + String(r).padStart(2, '0') : '');
   const h = Math.floor(m / 60);
+  if (h >= 48) return Math.floor(h / 24) + ' j ' + (h % 24) + ' h';
   return h + ' h ' + String(m % 60).padStart(2, '0');
 }
 

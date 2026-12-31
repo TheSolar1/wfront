@@ -7,7 +7,7 @@
 
 import { ico, esc, fmt, fmtPop, duree, heure, signe, coutBatiment, coutAmelio, tempsBatiment, coutUnite, contraste } from './util.js';
 import { LANGUE, tr, TACTILE } from './langue.js';
-import { panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
+import { allies as memeCamp, panneauStrategie, panneauDiplomatie, texteProposition, accordsDe, embargoContre, profilStrategique } from './strategie.js';
 
 const NOMS_REL = { paix: 'Paix', guerre: 'Guerre', pna: 'Pacte de non-agression' };
 
@@ -422,7 +422,7 @@ export function menuTroupes(S, i, mode) {
 export function menuDiplomatie(S, p) {
   const m = S.moi;
   const rel = S.relations[p.id]?.etat || 'paix';
-  const allies = m.bloc != null && m.bloc === p.bloc;
+  const allies = memeCamp(S, m, p);
   const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
   const recue = S.propositions.filter(x => x.de === p.id && x.a === m.id);
   const b = [];
@@ -1060,7 +1060,7 @@ export function listeNations(S) {
     const rel = S.relations[p.id]?.etat || 'paix';
     const jusqu = S.relations[p.id]?.jusqu || 0;
     const bloc = p.bloc != null ? S.blocs.get(p.bloc) : null;
-    const memeBloc = bloc && p.bloc === m.bloc;
+    const memeBloc = memeCamp(S, m, p);
     const envoye = t => envoyees.some(x => x.a === p.id && x.genre === t);
     return `<div class="wf-diplo">
       <div class="wf-diplo-tete">
@@ -1331,11 +1331,19 @@ const CATEGORIES = [
   ['territoire', 'Territoire', 'map-location-dot'], ['technologie', 'Technologie', 'flask'], ['population', 'Population', 'people-group'],
   ['diplomatie', 'Diplomatie', 'handshake'], ['victoires', 'Victoires', 'medal'], ['blocs', 'Blocs', 'flag'],
 ];
+const SEMAINE = ['semaine', 'Cette semaine', 'calendar-week'];
 
 function panneauClassement(S) {
   const cat = S.categorie || 'global';
   let lignes;
-  if (cat === 'blocs') {
+  const sem = S.semaine || {};
+  if (cat === 'semaine') {
+    lignes = Object.entries(sem.progres || {}).map(([id, v]) => ({ p: S.pays.get(+id), v })).filter(x => x.p)
+      .sort((a, b) => b.v - a.v).map((x, k) => `
+      <tr class="${S.moi && x.p.id === S.moi.id ? 'moi' : ''}"><td class="rang">${x.v > 0 ? rang(k) : k + 1}</td>
+      <td>${drapeau(x.p, 22)} ${esc(x.p.nom)}</td><td>${joueurDe(x.p)}</td>
+      <td class="num"><b class="${x.v > 0 ? 'pos' : x.v < 0 ? 'neg' : ''}">${x.v > 0 ? '+' : ''}${fmt(x.v, 1)} %</b></td></tr>`);
+  } else if (cat === 'blocs') {
     lignes = [...S.blocs.values()].map(b => ({ b, v: scoreBloc(S, b) })).sort((a, b) => b.v - a.v).map((x, k) => `
       <tr class="${S.moi && x.b.membres.includes(S.moi.id) ? 'moi' : ''}"><td class="rang">${rang(k)}</td>
       <td><span class="wf-bloc-sigle petit" style="--bc:${esc(x.b.couleur)}">${esc(x.b.sigle)}</span> ${esc(x.b.nom)}</td>
@@ -1347,9 +1355,12 @@ function panneauClassement(S) {
       <td>${drapeau(x.p, 22)} ${esc(x.p.nom)}</td><td>${joueurDe(x.p)}</td>
       <td class="num"><b>${cat === 'population' ? fmtPop(x.v) : fmt(x.v)}</b></td></tr>`);
   }
-  return `<div class="wf-onglets petits">${CATEGORIES.map(([id, nom, ic]) => `<button class="${id === cat ? 'actif' : ''}" data-act="categorie" data-cat="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>
+  return `<div class="wf-onglets petits">${[CATEGORIES[0], SEMAINE, ...CATEGORIES.slice(1)].map(([id, nom, ic]) => `<button class="${id === cat ? 'actif' : ''}" data-act="categorie" data-cat="${id}">${ico(ic)} ${nom}</button>`).join('')}</div>
+  ${cat === 'semaine' ? `<p class="wf-note">Qui progresse le plus depuis lundi, par rapport à sa taille : un petit pays peut battre un géant. Les trois premiers gagnent ${(sem.primes || []).join(', ')} d'influence. Fin dans ${duree(Math.ceil(((sem.fin || 0) - Date.now() / 1000) / 60) * 60)}.</p>` : ''}
   <table class="wf-table classement"><thead><tr><th>#</th><th>${cat === 'blocs' ? 'Bloc' : 'Nation'}</th><th>${cat === 'blocs' ? 'Taille' : 'Dirigeant'}</th><th class="num">Valeur</th></tr></thead>
-  <tbody>${lignes.join('') || '<tr><td colspan="4">Aucune donnée.</td></tr>'}</tbody></table>`;
+  <tbody>${lignes.join('') || '<tr><td colspan="4">Aucune donnée.</td></tr>'}</tbody></table>
+  ${cat === 'semaine' && sem.podiums?.length ? titre('Podiums précédents', 'trophy') + `<div class="wf-liste">${sem.podiums.map(x => `<div class="wf-ligne"><div class="wf-ligne-corps"><div class="wf-ligne-sous">Semaine du ${new Date(x.debut * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}</div>
+    ${x.rangs.map((r, k) => `<div>${rang(k)} ${esc(r[0])} <small>+${fmt(r[2], 1)} %</small></div>`).join('')}</div></div>`).join('')}</div>` : ''}`;
 }
 
 function rang(k) {
@@ -1418,10 +1429,10 @@ export function listeChat(S) {
 function panneauAide(S) {
   const u = S.defs.unites;
   return `<div class="wf-guide">
-  <div class="wf-guide-but">${ico('bullseye')}<div><b>Le but du jeu</b><p>Faire de votre pays la <b>première puissance mondiale</b> au classement général : économie, science, armée, territoire et diplomatie comptent. Le monde est partagé avec les autres joueurs et continue de tourner en votre absence.</p></div>
+  <div class="wf-guide-but">${ico('bullseye')}<div><b>Le but du jeu</b><p>Faire de votre pays la <b>première puissance mondiale</b> au classement général : économie, science, armée, territoire et diplomatie comptent. Le classement <b>Cette semaine</b> récompense chaque lundi ceux qui ont le plus progressé, petits pays compris. Le monde est partagé avec les autres joueurs et continue de tourner en votre absence.</p></div>
     <button class="wf-btn petit" data-act="tuto">${ico('graduation-cap')} Revoir le tutoriel</button></div>
   <h3>${ico('flag')} Premiers pas</h3>
-  <p>Choisissez votre pays (sur la carte du monde, un vrai pays libre : vous recevez tout son territoire), ou fondez votre nation sur une carte aléatoire. Faites un <b>clic gauche</b> sur une de vos cases pour construire : des <b>mines</b> sur les gisements (une par type de minerai) ou des carrières, une <b>centrale</b> pour l'électricité, une <b>raffinerie</b> et un <b>complexe industriel</b> pour fabriquer, et des <b>laboratoires</b> pour la recherche (les plans s'achètent aussi au marché, plus cher). Le prix d'un bâtiment monte avec le nombre de bâtiments du même type : variez. Cliquez sur un autre pays pour l'attaquer, lui proposer la paix ou une alliance. Les nouvelles nations sont protégées de toute déclaration de guerre pendant quelques heures.</p>
+  <p>Choisissez votre pays (sur la carte du monde, un vrai pays libre : vous recevez tout son territoire), ou fondez votre nation sur une carte aléatoire. Faites un <b>clic gauche</b> sur une de vos cases pour construire : des <b>mines</b> sur les gisements (une par type de minerai) ou des carrières, une <b>centrale</b> pour l'électricité, une <b>raffinerie</b> et un <b>complexe industriel</b> pour fabriquer, et des <b>laboratoires</b> pour la recherche (les plans s'achètent aussi au marché, plus cher). Le prix d'un bâtiment monte avec le nombre de bâtiments du même type : variez. Cliquez sur un autre pays pour l'attaquer, lui proposer la paix ou une alliance. Les nouvelles nations sont protégées pendant <b>7 jours</b> : personne ne peut les attaquer, sauf si elles attaquent elles-mêmes.</p>
   <h3>${ico('map-location-dot')} Faire grandir son pays</h3>
   <p>Comme dans OpenFront, votre pays grandit avec vos <b>troupes</b>. Faites un <b>clic droit</b> sur une case : une part de votre réserve (curseur « Envoyer » en bas à gauche de la carte) part s'en emparer, case par case, en commençant par celle que vous avez visée. Sur une terre neutre, votre pays s'agrandit ; chez une nation avec qui vous êtes en guerre, vous l'envahissez (son relief, ses forts et ses troupes résistent) ; sur une côte lointaine, vos troupes débarquent depuis un chantier naval. Le <b>clic gauche</b> sert à construire.</p>
   <h4>${ico('gears')} Minerais et fabrication</h4>
@@ -1450,6 +1461,7 @@ function panneauAide(S) {
   <h3>${ico('building-columns')} Commerce, Conseil mondial, grands projets</h3>
   <p>Un <b>accord commercial</b> enrichit les deux pays chaque minute. Un <b>embargo</b> affaiblit un rival sans guerre. Au <b>Conseil mondial</b>, tous les pays votent des résolutions : sanctions, casques bleus, trêve, interdiction du nucléaire… Vos ambassades et votre influence vous donnent des voix. Les <b>grands projets</b> n'existent qu'en un exemplaire au monde : le premier qui finit garde le bonus, et prendre sa capitale, c'est prendre le projet.</p>
   <p>Une <b>paix</b> peut être blanche, payée par l'un des camps, ou accompagnée d'un retour des provinces. Elle est suivie d'une trêve de 24 heures. Une guerre trop longue lasse la population.</p>
+  <p>Le perdant peut aussi <b>capituler</b> : il garde son pays mais devient <b>vassal</b> du vainqueur, lui verse 10 % de ses crédits et le suit en guerre ; en échange, son suzerain le défend. C'est toujours lui qui choisit. Il peut racheter sa liberté, ou se révolter. Déclarer la guerre à un pays dont le score est trois fois plus petit que le vôtre coûte 40 d'influence et 12 points d'opinion pendant deux jours.</p>
   <h3>${ico('people-group')} Diplomatie et blocs</h3>
   <p>Pactes de non-agression, traités de paix, aide en ressources et espionnage. Les <b>blocs</b> fonctionnent comme de grandes alliances : vision partagée, trésor commun, canal privé, et <b>défense collective</b> — attaquer un membre, c'est attaquer tout le bloc.</p>
   <h3>${ico('keyboard')} Raccourcis</h3>
@@ -2408,7 +2420,7 @@ export function actionsRadiales(S, i) {
 
   // Autre nation : diplomatie et frappes.
   if (vivant && p && p.id !== m.id && !p.elimine) {
-    const allies = m.bloc != null && m.bloc === p.bloc;
+    const allies = memeCamp(S, m, p);
     const envoyee = g => S.propositions.some(x => x.de === m.id && x.a === p.id && x.genre === g);
     const diplo = [];
     if (rel === 'guerre') diplo.push({ ico: 'dove', label: envoyee('paix') ? 'Changer votre offre de paix' : 'Proposer la paix', act: 'paix_form', data: { pays: p.id } });

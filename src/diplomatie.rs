@@ -38,6 +38,9 @@ pub struct Diplo {
     /// Projets acheves : id du projet -> nation qui le possede.
     #[serde(default)]
     pub projets: BTreeMap<String, u32>,
+    /// Suzerains et vassaux (vassaux.rs).
+    #[serde(default)]
+    pub vassaux: Vec<crate::vassaux::Lien>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -304,6 +307,7 @@ pub fn oublier(m: &mut Monde, pid: u32) {
     m.diplo.chantiers.retain(|x| x.pays != pid);
     m.diplo.projets.retain(|_, p| *p != pid);
     m.diplo.delais.remove(&pid);
+    m.diplo.vassaux.retain(|l| l.suzerain != pid && l.vassal != pid);
     if let Some(r) = &mut m.diplo.resolution {
         r.votes.remove(&pid);
         if r.auteur == pid || r.cible == Some(pid) {
@@ -364,7 +368,9 @@ pub fn mods(m: &Monde, p: &Pays, o: &mut Mods, maint: i64) {
 // - paie : l'auteur verse `montant` credits ;
 // - exige : l'autre verse `montant` credits ;
 // - rend : l'auteur rend a l'autre ses provinces d'origine ;
-// - recupere : l'autre rend a l'auteur ses provinces d'origine.
+// - recupere : l'autre rend a l'auteur ses provinces d'origine ;
+// - vassalise : l'autre capitule et devient vassal de l'auteur ;
+// - soumet : l'auteur capitule et devient vassal de l'autre.
 //
 /// Treve apres une paix : pas de nouvelle guerre entre les deux.
 pub const TREVE: i64 = 24 * 3600;
@@ -388,6 +394,8 @@ pub fn clause_valide(m: &Monde, de: u32, a: u32, clause: &str, montant: f64) -> 
             }
             Ok(())
         }
+        "vassalise" => crate::vassaux::possible(m, de, a),
+        "soumet" => crate::vassaux::possible(m, a, de),
         _ => Err("Clause inconnue.".into()),
     }
 }
@@ -430,6 +438,8 @@ pub fn appliquer_clause(m: &mut Monde, de: u32, a: u32, clause: &str, montant: f
             }
             Ok(format!(" {} rend {} provinces à {}.", m.nom_pays(occupant), cases.len(), m.nom_pays(origine)))
         }
+        "vassalise" => crate::vassaux::soumettre(m, de, a),
+        "soumet" => crate::vassaux::soumettre(m, a, de),
         _ => Ok(String::new()),
     }
 }
@@ -658,6 +668,7 @@ pub fn vue(m: &Monde) -> Value {
         "resolution": m.diplo.resolution,
         "lois": m.diplo.lois,
         "projets": m.diplo.projets,
+        "vassaux": m.diplo.vassaux,
         "chantiers": m.diplo.chantiers.iter().filter_map(|c| projet(&c.projet).map(|d| json!({
             "projet": c.projet, "pays": c.pays, "debut": c.debut, "credits": c.credits, "minerais": c.minerais, "p": avancement(c, d, maint),
         }))).collect::<Vec<_>>(),

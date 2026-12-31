@@ -25,6 +25,7 @@ const DEGATS_NIVEAU: f64 = 300.0;
 const DUREE_PROPOSITION: i64 = 3600;
 const DUREE_PNA: i64 = 2 * 3600;
 const TAILLE_MAX_BLOC: usize = 10;
+const VASSAL_SANS_BLOC: &str = "Un vassal ne choisit pas ses alliances : retrouvez d'abord votre liberté.";
 
 pub struct Regles {
     pub protection_s: i64,
@@ -110,6 +111,8 @@ pub struct Bilan {
     /// Credits/min des accords commerciaux, en tout et par partenaire.
     pub commerce: f64,
     pub partenaires: Vec<(u32, f64)>,
+    /// Tribut verse (negatif) ou recu des vassaux (credits/min).
+    pub tribut: f64,
 }
 
 impl Bilan {
@@ -341,6 +344,7 @@ pub fn bilans(m: &Monde) -> HashMap<u32, Bilan> {
         b.mods = mo;
     }
     crate::diplomatie::commerce(m, &mut out);
+    crate::vassaux::tributs(m, &mut out);
     out
 }
 
@@ -694,7 +698,18 @@ pub fn migrer(m: &mut Monde) {
         }
         m.version = 4;
     }
-    m.version = m.version.max(8);
+    // Version 9 : la protection des nouveaux passe a 7 jours. Ceux qui sont
+    // arrives cette semaine et n'ont attaque personne en profitent aussi.
+    if m.version < 9 {
+        let paisibles: Vec<u32> = m.pays.keys().copied().filter(|&a| !m.pays.keys().any(|&b| m.en_guerre(a, b))).collect();
+        for id in paisibles {
+            let p = m.pays.get_mut(&id).unwrap();
+            if p.protection > 0 {
+                p.protection = p.protection.max(p.cree + 7 * 86_400);
+            }
+        }
+    }
+    m.version = m.version.max(9);
 }
 
 fn cout_recherche_valide(id: &String) -> bool {
@@ -1725,6 +1740,7 @@ fn arme_speciale(m: &mut Monde, pid: u32, cmd: &Value, regles: &Regles) -> Resul
     if objet != "generateur_point_zero" && !m.cases[cible].proprio.map(|o| hostile(m, pid, o)).unwrap_or(false) {
         return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
     }
+    crate::equilibre::viser(m, pid, m.cases[cible].proprio, maintenant())?;
     if fab::qte(&m.pays[&pid].stock, &objet) < 1.0 {
         return Err(format!("Aucune {} en stock : fabriquez-en une.", fab::nom_objet(&objet).to_lowercase()));
     }
@@ -2084,6 +2100,7 @@ pub fn tick(m: &mut Monde, dt: f64) -> HashMap<u32, Bilan> {
     crate::opinion::evoluer(m, &bl, dt);
     crate::strategie::evoluer(m, &bl, dt);
     crate::diplomatie::evoluer(m, dt);
+    crate::equilibre::evoluer(m, &bl, dt);
     demo::religions(m, dt, &mut rng);
     if (m.temps / 5.0).floor() != ((m.temps - dt) / 5.0).floor() {
         encerclements(m);
@@ -3478,6 +3495,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if !ok {
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
+            crate::equilibre::viser(m, pid, m.cases[cible].proprio, maint)?;
             m.armees.get_mut(&aid).unwrap().bombarde = Some(cible);
             Ok("Bombardement en cours.".into())
         }
@@ -3492,6 +3510,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if !ok {
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
+            crate::equilibre::viser(m, pid, m.cases[cible].proprio, maint)?;
             let (base, d) = crate::armee::base_proche(m, pid, "aeroport", cible).ok_or("Il faut une base aérienne.")?;
             let p = &m.pays[&pid];
             let mut lot: BTreeMap<String, u32> = BTreeMap::new();
@@ -3542,6 +3561,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             if !ok {
                 return Err("La cible doit appartenir à une nation en guerre avec vous.".into());
             }
+            crate::equilibre::viser(m, pid, m.cases[cible].proprio, maint)?;
             // Ogive choisie (le missile nucleaire n'emporte que du nucleaire).
             let ogive = if genre == "missile_nucleaire" { "nucleaire" } else { match s(cmd, "ogive") { "" => "conventionnelle", o => o } };
             let og = crate::missiles::OGIVES.iter().find(|x| x.0 == ogive).ok_or("Ogive inconnue.")?;
@@ -3637,6 +3657,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
         "accord_rompre" | "embargo" | "resolution" | "voter" | "projet" | "projet_abandonner" => crate::diplomatie::commande(m, pid, &b, cmd),
 
         // ── Diplomatie ──
+        "vassal_liberer" | "vassal_racheter" | "vassal_revolte" => crate::vassaux::commande(m, pid, &b, cmd),
         "guerre" => {
             let cible = u(cmd, "pays").ok_or("Pays manquant.")? as u32;
             declarer_guerre(m, pid, cible)
@@ -3674,6 +3695,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             let (clause, montant) = if genre == "paix" {
                 let c = match s(cmd, "clause") { "" => "blanche", c => c };
                 let n = cmd.get("montant").and_then(|v| v.as_f64()).unwrap_or(0.0).floor();
+                crate::vassaux::paix_separee(m, pid, cible)?;
                 crate::diplomatie::clause_valide(m, pid, cible, c, n)?;
                 (c.to_string(), n)
             } else {
@@ -3711,6 +3733,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                     return Err("La guerre est déjà finie.".into());
                 }
                 let clause = if prop.clause.is_empty() { "blanche" } else { prop.clause.as_str() };
+                crate::vassaux::paix_separee(m, pid, de)?;
                 suite = crate::diplomatie::appliquer_clause(m, de, pid, clause, prop.montant)?;
             }
             m.propositions.remove(pos);
@@ -3729,6 +3752,7 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
                 // Une treve suit la paix : pas de nouvelle guerre le lendemain.
                 m.relations.insert(cle, Relation { etat: Etat::Pna, depuis: maint, jusqu: maint + crate::diplomatie::TREVE, ..Default::default() });
                 m.propositions.retain(|x| !(x.genre == "paix" && ((x.de == pid && x.a == de) || (x.de == de && x.a == pid))));
+                crate::vassaux::paix(m, pid, de);
                 for a in m.armees.values_mut() {
                     if a.proprio == pid || a.proprio == de {
                         a.assaut = None;
@@ -3785,6 +3809,9 @@ pub fn commande(m: &mut Monde, j: &Joueur, cmd: &Value, regles: &Regles) -> Resu
             }
             if p.bloc.is_some() {
                 return Err("Quittez d'abord votre bloc actuel.".into());
+            }
+            if crate::vassaux::suzerain(m, pid).is_some() {
+                return Err(VASSAL_SANS_BLOC.into());
             }
             if p.influence < 100.0 {
                 return Err("Fonder un bloc coûte 100 d'influence.".into());
@@ -4237,6 +4264,7 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
         return Err("Déclarer la guerre à soi-même ?".into());
     }
     let pc = m.pays.get(&cible).filter(|p| !p.elimine).ok_or("Pays introuvable.")?;
+    crate::vassaux::guerre_permise(m, pid, cible)?;
     if m.meme_bloc(pid, cible) {
         return Err("Impossible d'attaquer un membre de votre propre bloc.".into());
     }
@@ -4245,8 +4273,8 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
     }
     if pc.protection > maint {
         return Err(format!(
-            "Cette nation est sous protection des nouveaux venus encore {} min.",
-            (pc.protection - maint) / 60 + 1
+            "Cette nation est sous protection des nouveaux venus encore {} h.",
+            (pc.protection - maint) / 3600 + 1
         ));
     }
     if let Some(r) = m.relations.get(&Monde::cle_rel(pid, cible)) {
@@ -4265,36 +4293,45 @@ fn declarer_guerre(m: &mut Monde, pid: u32, cible: u32) -> Result<String, String
         p.influence -= 10.0;
         p.protection = 0;
     }
-    // Article 5 : tous les membres du bloc de la cible entrent en guerre.
-    let mut adversaires = vec![cible];
-    if let Some(bid) = m.pays[&cible].bloc {
-        for &x in &m.blocs[&bid].membres {
-            if x != cible && !m.meme_bloc(x, pid) {
-                adversaires.push(x);
+    let geant = crate::equilibre::juger(m, pid, cible);
+    // Article 5 : le bloc de la cible, son suzerain et leurs vassaux entrent
+    // en guerre ; les vassaux de l'attaquant le suivent.
+    let (attaquants, adversaires) = crate::vassaux::camps(m, pid, cible);
+    for &a in &attaquants {
+        for &x in &adversaires {
+            if a == x || (a != pid && (m.en_guerre(a, x) || m.meme_bloc(a, x))) {
+                continue;
             }
+            crate::diplomatie::guerre(m, a, x);
+            m.relations.insert(Monde::cle_rel(a, x), Relation { etat: Etat::Guerre, depuis: maint, ..Default::default() });
+            m.propositions.retain(|p| !((p.de == a && p.a == x) || (p.de == x && p.a == a)));
         }
-    }
-    for &x in &adversaires {
-        crate::diplomatie::guerre(m, pid, x);
-        m.relations.insert(Monde::cle_rel(pid, x), Relation { etat: Etat::Guerre, depuis: maint, ..Default::default() });
-        m.propositions.retain(|p| !((p.de == pid && p.a == x) || (p.de == x && p.a == pid)));
     }
     let (na, nc) = (m.nom_pays(pid), m.nom_pays(cible));
     m.evenement(None, "guerre", format!("{} déclare la guerre à {} !", na, nc), Some(m.pays[&cible].capitale));
     m.attaque(cible, format!("{} vous déclare la guerre !", na), Some(m.pays[&cible].capitale));
-    if adversaires.len() > 1 {
-        let bn = m.pays[&cible].bloc.and_then(|b| m.blocs.get(&b)).map(|b| b.nom.clone()).unwrap_or_default();
+    for &v in &attaquants[1..] {
+        m.evenement(Some(v), "alerte", format!("Votre suzerain {} déclare la guerre à {} : vous le suivez.", na, nc), None);
+    }
+    if let Some(bn) = m.pays[&cible].bloc.and_then(|b| m.blocs.get(&b)).filter(|b| b.membres.len() > 1).map(|b| b.nom.clone()) {
         m.evenement(None, "guerre", format!("Défense collective : tout le bloc {} entre en guerre contre {}.", bn, na), None);
     }
-    for &x in &adversaires {
+    for &x in &adversaires[1..] {
         m.evenement(Some(x), "alerte", format!("{} vous a déclaré la guerre !", na), None);
     }
-    Ok(format!("Guerre déclarée à {}.", nc))
+    Ok(if geant {
+        format!("Guerre déclarée à {}. Le monde vous condamne : votre influence et votre opinion chutent.", nc)
+    } else {
+        format!("Guerre déclarée à {}.", nc)
+    })
 }
 
 /// Alliance acceptee : celui qui n'a pas d'alliance rejoint celle de l'autre,
 /// ou une nouvelle alliance est fondee pour les deux (chef : `de`).
 fn allier(m: &mut Monde, de: u32, a: u32) -> Result<String, String> {
+    if [de, a].iter().any(|&x| crate::vassaux::suzerain(m, x).is_some()) {
+        return Err(VASSAL_SANS_BLOC.into());
+    }
     match (m.pays[&de].bloc, m.pays[&a].bloc) {
         (Some(b), None) => rejoindre_bloc(m, a, b),
         (None, Some(b)) => rejoindre_bloc(m, de, b),
@@ -4327,6 +4364,9 @@ fn allier(m: &mut Monde, de: u32, a: u32) -> Result<String, String> {
 }
 
 fn rejoindre_bloc(m: &mut Monde, pid: u32, bid: u32) -> Result<String, String> {
+    if crate::vassaux::suzerain(m, pid).is_some() {
+        return Err(VASSAL_SANS_BLOC.into());
+    }
     let bl = m.blocs.get(&bid).ok_or("Bloc introuvable.")?;
     if bl.membres.len() >= TAILLE_MAX_BLOC {
         return Err(format!("Bloc complet ({} membres max.).", TAILLE_MAX_BLOC));
@@ -4349,7 +4389,7 @@ fn rejoindre_bloc(m: &mut Monde, pid: u32, bid: u32) -> Result<String, String> {
     Ok(format!("Bienvenue dans le bloc {}.", nb))
 }
 
-fn quitter_bloc(m: &mut Monde, pid: u32) {
+pub fn quitter_bloc(m: &mut Monde, pid: u32) {
     let Some(bid) = m.pays.get(&pid).and_then(|p| p.bloc) else { return };
     if let Some(p) = m.pays.get_mut(&pid) {
         p.bloc = None;

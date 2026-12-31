@@ -119,8 +119,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
     if m.zone_morte(i) {
         return Err("Zone morte du trou noir : plus rien n'y vit.".into());
     }
-    let c = &m.cases[i];
-    let cible = c.proprio;
+    let cible = m.cases[i].proprio;
     if cible == Some(pid) {
         return Err("Cette province est déjà à vous.".into());
     }
@@ -128,9 +127,7 @@ pub fn etendre(m: &mut Monde, pid: u32, i: usize, ratio: f64, maint: i64) -> Res
         if !m.en_guerre(pid, d) {
             return Err(format!("Vous n'êtes pas en guerre contre {} : déclarez-lui la guerre d'abord (Diplomatie).", m.nom_pays(d)));
         }
-        if m.pays.get(&d).map(|p| p.protection > maint).unwrap_or(false) {
-            return Err("Cette nation est encore sous protection.".into());
-        }
+        crate::equilibre::viser(m, pid, Some(d), maint)?;
     }
     let ratio = if ratio.is_finite() { ratio.clamp(0.05, 1.0) } else { 0.3 };
     let p = m.pays.get(&pid).ok_or("Pays introuvable.")?;
